@@ -1,0 +1,58 @@
+rules_version = '2';
+
+// ============================================================================
+// Firestore Security Rules — KraiMaiJayMeeReung (eat-app-eb3f8)
+// ไฟล์นี้เก็บไว้ใน repo เพื่ออ้างอิง ต้องคัดลอกไปวางที่
+// Firebase Console > Firestore Database > Rules แล้วกด Publish ถึงจะมีผล
+//
+// นโยบาย:
+//   - ข้อมูลบิล/เพื่อน/ปรับยอด: อ่านและเขียนได้เฉพาะแอดมินเท่านั้น
+//   - สเตตเมนต์ของเพื่อน (statements/{รหัสลิงก์}): ใครมีลิงก์เปิดอ่านได้เฉพาะของตัวเอง
+//     (get ได้ทีละเอกสารด้วยรหัส แต่ list ทั้งหมดไม่ได้) เนื้อหามีแค่ยอดของเพื่อนคนนั้น
+//   - รูปใบเสร็จ (receipts/{billId}): เปิดดูได้ทีละรูปด้วยรหัสบิล แต่ list ไม่ได้
+//   - ข้อมูลการเงินส่วนตัว (users/{uid}/...): เฉพาะเจ้าของบัญชีที่ล็อกอินอยู่
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in [
+          'phuripat26dom@gmail.com'
+        ];
+    }
+
+    match /artifacts/{appId}/public/data/friends/{docId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /artifacts/{appId}/public/data/bills/{docId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /artifacts/{appId}/public/data/adjustments/{docId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /artifacts/{appId}/public/data/receipts/{billId} {
+      allow get: if true;
+      allow list, write: if isAdmin();
+    }
+
+    match /artifacts/{appId}/statements/{token} {
+      allow get: if true;
+      allow list, write: if isAdmin();
+    }
+
+    // สำหรับแอปรายรับรายจ่าย (เฟสถัดไป): เจ้าของเท่านั้น
+    match /artifacts/{appId}/users/{uid}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -937,6 +937,12 @@ Rules:
       const [bills, setBills] = useState([]);
       const [adjustments, setAdjustments] = useState([]);
       const [friendsLoaded, setFriendsLoaded] = useState(false);
+      const [billsLoaded, setBillsLoaded] = useState(false);
+      const [adjsLoaded, setAdjsLoaded] = useState(false);
+      const [authReady, setAuthReady] = useState(false);
+      // ลิงก์ของเพื่อน: null = กำลังโหลด, false = ไม่พบ, object = สเตตเมนต์
+      const [publicStatement, setPublicStatement] = useState(null);
+      const statementHashRef = useRef({});
 
       // ---- UNDO: จำสภาพข้อมูลก่อนทำรายการ แล้วย้อนกลับด้วยการเทียบความต่าง ----
       const latestDataRef = useRef({ bills: [], adjustments: [], friends: [] });
@@ -1107,7 +1113,17 @@ Rules:
           catch (e) { window.prompt(L('คัดลอกลิงก์นี้', 'Copy this link'), url); }
         }
         if (saving) {
-          try { await saving; } catch (e) { showToast(L('บันทึกลิงก์ไม่สำเร็จ ลิงก์นี้อาจยังใช้ไม่ได้', 'Could not save the link — it may not work yet'), 'error'); }
+          try {
+            await saving;
+            // เขียนสเตตเมนต์ให้ลิงก์ใหม่ทันที และลบของลิงก์เก่า (ถ้ารีเซ็ต)
+            const doc = serializeStatement(buildStatementModel(f.name));
+            await statementsCol().doc(token).set({ ...doc, updatedAt: Date.now() });
+            statementHashRef.current[token] = stableJson(doc);
+            if (rotate && f.shareToken) {
+              await statementsCol().doc(f.shareToken).delete();
+              delete statementHashRef.current[f.shareToken];
+            }
+          } catch (e) { showToast(L('บันทึกลิงก์ไม่สำเร็จ ลิงก์นี้อาจยังใช้ไม่ได้', 'Could not save the link — it may not work yet'), 'error'); }
         }
       };
 
@@ -1363,6 +1379,7 @@ Rules:
 
           const unsubAuth = authInstance.onAuthStateChanged(user => {
             setCurrentUser(user);
+            setAuthReady(true);
             if (user && user.email) {
               const hasAdminRole = ADMIN_EMAILS.some(e => e.toLowerCase() === user.email.toLowerCase());
               setIsAdminByGoogle(hasAdminRole);
@@ -1371,47 +1388,64 @@ Rules:
             }
           });
 
-          const basePath = firestoreInstance.collection('artifacts').doc(appId).collection('public').doc('data');
-          
-          const unsubFriends = basePath.collection('friends').onSnapshot(snap => {
-            const list = [];
-            const seenNames = new Set();
-            snap.forEach(doc => {
-              const data = doc.data();
-              const normName = (data.name || '').trim().toLowerCase();
-              if (normName && !seenNames.has(normName)) {
-                seenNames.add(normName);
-                list.push({ id: doc.id, ...data });
-              }
-            });
-            setFriends(list);
-            setFriendsLoaded(true);
-          });
-
-          const unsubBills = basePath.collection('bills').onSnapshot(snap => {
-            const list = [];
-            snap.forEach(doc => list.push({ id: doc.id, ...doc.data() }));
-            list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-            setBills(list);
-          });
-
-          const unsubAdjs = basePath.collection('adjustments').onSnapshot(snap => {
-            const list = [];
-            snap.forEach(doc => list.push({ id: doc.id, ...doc.data() }));
-            list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-            setAdjustments(list);
-          });
-
           return () => {
             unsubAuth();
-            unsubFriends();
-            unsubBills();
-            unsubAdjs();
           };
         } catch (err) {
           console.warn("Firebase Init Error:", err);
         }
       }, [cloudConfig, appId]);
+
+      // ข้อมูลบิลทั้งหมดอ่านได้เฉพาะแอดมิน (ตาม Firestore Rules) จึงเริ่มฟังหลังยืนยันว่าเป็นแอดมินแล้ว
+      useEffect(() => {
+        if (!db || !isAdmin) return;
+        const basePath = db.collection('artifacts').doc(appId).collection('public').doc('data');
+        const onErr = (label) => (err) => console.warn(`${label} listener:`, err && err.code);
+        const unsubFriends = basePath.collection('friends').onSnapshot(snap => {
+          const list = [];
+          const seenNames = new Set();
+          snap.forEach(doc => {
+            const data = doc.data();
+            const normName = (data.name || '').trim().toLowerCase();
+            if (normName && !seenNames.has(normName)) {
+              seenNames.add(normName);
+              list.push({ id: doc.id, ...data });
+            }
+          });
+          setFriends(list);
+          setFriendsLoaded(true);
+        }, onErr('friends'));
+        const unsubBills = basePath.collection('bills').onSnapshot(snap => {
+          const list = [];
+          snap.forEach(doc => list.push({ id: doc.id, ...doc.data() }));
+          list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+          setBills(list);
+          setBillsLoaded(true);
+        }, onErr('bills'));
+        const unsubAdjs = basePath.collection('adjustments').onSnapshot(snap => {
+          const list = [];
+          snap.forEach(doc => list.push({ id: doc.id, ...doc.data() }));
+          list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+          setAdjustments(list);
+          setAdjsLoaded(true);
+        }, onErr('adjustments'));
+        return () => {
+          unsubFriends(); unsubBills(); unsubAdjs();
+          // ออกจากระบบแล้ว ไม่เก็บข้อมูลค้างไว้บนจอ
+          setFriends([]); setBills([]); setAdjustments([]);
+          setFriendsLoaded(false); setBillsLoaded(false); setAdjsLoaded(false);
+          statementHashRef.current = {};
+        };
+      }, [db, isAdmin, appId]);
+
+      // ลิงก์ของเพื่อน: อ่านเฉพาะสเตตเมนต์ของตัวเอง (statements/{รหัส}) ไม่เห็นข้อมูลของคนอื่น
+      useEffect(() => {
+        if (!db || !publicToken) return;
+        return db.collection('artifacts').doc(appId).collection('statements').doc(publicToken).onSnapshot(
+          snap => setPublicStatement(snap.exists ? snap.data() : false),
+          () => setPublicStatement(false)
+        );
+      }, [db, publicToken, appId]);
 
       const handleGoogleLogin = async () => {
         try {
@@ -1513,6 +1547,90 @@ Rules:
         const friendAdjustments = adjustments.filter(a => a.friendName.toLowerCase() === friendName.toLowerCase());
         return { bills: friendBills, adjustments: friendAdjustments };
       };
+
+      // ---- สเตตเมนต์ของเพื่อน: สร้างจากข้อมูลจริง (แอดมิน) แล้วตัดยอดของคนอื่นออกก่อนเก็บให้ลิงก์ ----
+      const buildStatementModel = (fName) => {
+        const low = fName.toLowerCase();
+        const bal = friendBalances[fName] || { billsOwed: 0, adjustedOwed: 0, totalOwed: 0 };
+        const hist = getFriendHistory(fName);
+        const rows = hist.bills.map(b => {
+          const matchedKey = Object.keys(b.splits || {}).find(k => k.toLowerCase() === low) || fName;
+          const isFriendPayer = (b.paidBy || '').toLowerCase() === low;
+          const domShare = b.splits?.['Me (Dom)'] || b.splits?.['ตัวฉันเอง'] || 0;
+          const isDomPaid = b.paidStatus?.['Me (Dom)'] || b.paidStatus?.['ตัวฉันเอง'] || false;
+          const share = isFriendPayer ? domShare : (b.splits?.[matchedKey] || 0);
+          const pending = isFriendPayer ? (domShare > 0 && !isDomPaid) : !b.paidStatus?.[matchedKey];
+          return { b, matchedKey, isFriendPayer, share, pending, fifoNote: fifoSettlementMap[b.id] || '' };
+        });
+        return {
+          v: 1,
+          name: fName,
+          bal: { billsOwed: bal.billsOwed || 0, adjustedOwed: bal.adjustedOwed || 0, totalOwed: bal.totalOwed || 0 },
+          rows,
+          adjustments: hist.adjustments.map(a => ({ id: a.id, note: a.note || '', date: a.date || '', amount: a.amount || 0, displayAmount: a.displayAmount, isSettled: !!a.isSettled }))
+        };
+      };
+
+      // เวอร์ชันที่เก็บให้ลิงก์: เหลือเฉพาะส่วนของเพื่อนคนนี้ (ไม่มียอดหรือชื่อคนอื่นในบิลที่หารกัน)
+      const serializeStatement = (model) => {
+        const low = model.name.toLowerCase();
+        const liteBill = (b, r) => {
+          const people = Object.keys(b.splits || {}).length;
+          const mine = (it) => (it.sharedWith || []).some(x => (x || '').toLowerCase() === low);
+          const anon = (it) => {
+            const n = (it.sharedWith || []).length || 1;
+            return mine(it) ? [model.name, ...Array(n - 1).fill('·')] : Array(n).fill('·');
+          };
+          const items = (b.items || [])
+            .filter(it => r.isFriendPayer || mine(it))
+            .map(it => ({ name: it.name || '', price: Number(it.price) || 0, qty: Number(it.qty) || 1, taxRate: Number(it.taxRate) || 0, sharedWith: anon(it) }));
+          const splits = r.isFriendPayer ? { 'Me (Dom)': r.share } : { [r.matchedKey]: r.share };
+          const out = {
+            id: b.id, name: b.name || '', date: b.date || '', billType: b.billType || 'delivery',
+            paidBy: r.isFriendPayer ? model.name : (b.paidBy || 'Me (Dom)'),
+            taxMode: b.taxMode || 'inclusive', items, splits, peopleCount: people,
+            subtotal: Number(b.subtotal) || 0, total: Number(b.total) || 0,
+            deliveryFee: Number(b.deliveryFee) || 0, packagingCharge: Number(b.packagingCharge) || 0, discountAmount: Number(b.discountAmount) || 0,
+            rideRoute: b.rideRoute || '', rideFare: Number(b.rideFare) || 0, tollFee: Number(b.tollFee) || 0,
+            hasPhoto: !!b.hasPhoto
+          };
+          if (b.billType === 'loan') out.loanBorrower = (b.loanBorrower || '').toLowerCase() === low ? model.name : '';
+          return out;
+        };
+        return {
+          v: 1,
+          name: model.name,
+          bal: model.bal,
+          rows: model.rows.map(r => ({ b: liteBill(r.b, r), matchedKey: r.isFriendPayer ? 'Me (Dom)' : r.matchedKey, isFriendPayer: r.isFriendPayer, share: r.share, pending: r.pending, fifoNote: r.fifoNote })),
+          adjustments: model.adjustments.map(a => { const o = { ...a }; if (o.displayAmount === undefined) delete o.displayAmount; return o; })
+        };
+      };
+
+      const statementsCol = () => db.collection('artifacts').doc(appId).collection('statements');
+
+      // แอดมินเปิดแอป/แก้ข้อมูล -> อัปเดตสเตตเมนต์ของทุกคนที่มีลิงก์ (เขียนเฉพาะคนที่ยอดเปลี่ยน)
+      useEffect(() => {
+        if (!isAdmin || !db || !friendsLoaded || !billsLoaded || !adjsLoaded) return;
+        const timer = setTimeout(async () => {
+          const batch = db.batch();
+          const touched = [];
+          friends.filter(f => f.shareToken && !f.isSelf && !isSelfName(f.name)).forEach(f => {
+            const doc = serializeStatement(buildStatementModel(f.name));
+            const h = stableJson(doc);
+            if (statementHashRef.current[f.shareToken] === h) return;
+            touched.push([f.shareToken, h]);
+            batch.set(statementsCol().doc(f.shareToken), { ...doc, updatedAt: Date.now() });
+          });
+          if (!touched.length) return;
+          try {
+            await batch.commit();
+            touched.forEach(([tok, h]) => { statementHashRef.current[tok] = h; });
+          } catch (err) {
+            console.warn('statement sync failed:', err && err.code);
+          }
+        }, 1200);
+        return () => clearTimeout(timer);
+      }, [isAdmin, db, friends, bills, adjustments, friendsLoaded, billsLoaded, adjsLoaded]);
 
       // --- FULL SETTLE (ไม่สร้างยอดติดลบทับซ้อน) ---
       const handleSettleFullWithBatch = (...args) => runWithUndo(L('เคลียร์ยอดแล้ว', 'Settled'), () => handleSettleFullWithBatchRaw(...args));
@@ -1945,6 +2063,7 @@ Rules:
         setIsProcessing(true);
         try {
           await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('friends').doc(friend.id).delete();
+          if (friend.shareToken) { try { await statementsCol().doc(friend.shareToken).delete(); } catch (e) {} }
           showToast(L(`ลบ "${friend.name}" แล้ว`, `Deleted "${friend.name}"`));
         } catch (err) {
           showToast(L('ลบไม่สำเร็จ: ไม่มีสิทธิ์', 'Delete failed: permission denied'), 'error');
@@ -2996,6 +3115,35 @@ Rules:
           return true;
         });
       }, [friends, friendBalances, dashboardDebtFilter]);
+
+      // ไม่ใช่แอดมินและไม่ได้เปิดผ่านลิงก์ส่วนตัว: ไม่แสดงข้อมูลใครเลย
+      if (!publicToken && !isAdmin) {
+        return (
+          <div className="min-h-screen bg-bg flex flex-col items-center justify-center gap-4 px-8 text-center" style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}>
+            <img src="cat.jpg" alt="" className="w-16 h-16 rounded-full object-cover bg-subtle" onError={(e) => { e.target.style.visibility = 'hidden'; }} />
+            <h1 className="text-xl font-bold text-textPrimary">{t('appTitle')}</h1>
+            {!authReady ? (
+              <p className="text-sm text-textSecondary">{L('กำลังโหลด...', 'Loading...')}</p>
+            ) : (
+              <>
+                <p className="text-sm text-textSecondary max-w-xs leading-relaxed">
+                  {L('ข้อมูลในแอปนี้เป็นส่วนตัว ถ้าอยากดูยอดของตัวเอง ขอลิงก์ส่วนตัวจาก Dom ได้เลย', 'This app is private. To see your own balance, ask Dom for your personal link.')}
+                </p>
+                <button onClick={handleGoogleLogin} className="h-11 px-5 rounded-xl border border-line bg-surface hover:bg-subtle text-sm font-semibold text-textPrimary transition">
+                  {L('แอดมินเข้าสู่ระบบ', 'Admin sign-in')}
+                </button>
+                {currentUser && currentUser.email && (
+                  <p className="text-xs text-textMuted">{L(`ล็อกอินอยู่: ${currentUser.email} (ไม่ใช่แอดมิน)`, `Signed in as ${currentUser.email} (not admin)`)}</p>
+                )}
+              </>
+            )}
+            <div className="flex gap-2 mt-2">
+              <button onClick={handleThemeToggle} aria-label={theme === 'dark' ? t('lightMode') : t('darkMode')} className="h-10 px-3 rounded-full text-xs font-semibold text-textSecondary hover:bg-subtle">{theme === 'dark' ? L('โหมดสว่าง', 'Light') : L('โหมดมืด', 'Dark')}</button>
+              <button onClick={handleLangToggle} className="h-10 px-3 rounded-full text-xs font-bold text-textSecondary hover:bg-subtle">{lang === 'en' ? 'TH' : 'EN'}</button>
+            </div>
+          </div>
+        );
+      }
 
       return (
         <div className="pb-16 min-h-screen">
@@ -4450,9 +4598,9 @@ Rules:
 
           {/* --- FRIEND STATEMENT (หน้าเต็ม) --- */}
           {/* ลิงก์ของเพื่อน: ระหว่างโหลด / ลิงก์ไม่ถูกต้อง */}
-          {publicToken && !(friends.find(f => f.shareToken === publicToken)) && (
+          {publicToken && !publicStatement && (
             <div className="fixed inset-0 z-50 bg-bg flex flex-col items-center justify-center gap-3 px-8 text-center">
-              {friendsLoaded ? (
+              {publicStatement === false ? (
                 <>
                   <p className="text-lg font-bold text-textPrimary">{L('ลิงก์นี้ใช้ไม่ได้แล้ว', 'This link no longer works')}</p>
                   <p className="text-sm text-textSecondary">{L('ขอลิงก์ใหม่จาก Dom ได้เลย', 'Ask Dom for a new link')}</p>
@@ -4463,21 +4611,14 @@ Rules:
             </div>
           )}
 
-          {(publicToken ? (friends.find(f => f.shareToken === publicToken) || {}).name : selectedFriendForHistory) && (() => {
-            const fName = publicToken ? friends.find(f => f.shareToken === publicToken).name : selectedFriendForHistory;
+          {(publicToken ? (publicStatement && publicStatement.name) : selectedFriendForHistory) && (() => {
             const isPublicView = !!publicToken;
-            const bal = friendBalances[fName] || { billsOwed: 0, adjustedOwed: 0, totalOwed: 0 };
+            const model = isPublicView ? publicStatement : buildStatementModel(selectedFriendForHistory);
+            const fName = model.name;
+            const bal = model.bal || { billsOwed: 0, adjustedOwed: 0, totalOwed: 0 };
             const owesMe = bal.totalOwed > 0;
-            const hist = getFriendHistory(fName);
-            const rows = hist.bills.map(b => {
-              const matchedKey = Object.keys(b.splits || {}).find(k => k.toLowerCase() === fName.toLowerCase()) || fName;
-              const isFriendPayer = (b.paidBy || '').toLowerCase() === fName.toLowerCase();
-              const domShare = b.splits?.['Me (Dom)'] || b.splits?.['ตัวฉันเอง'] || 0;
-              const isDomPaid = b.paidStatus?.['Me (Dom)'] || b.paidStatus?.['ตัวฉันเอง'] || false;
-              const share = isFriendPayer ? domShare : (b.splits?.[matchedKey] || 0);
-              const pending = isFriendPayer ? (domShare > 0 && !isDomPaid) : !b.paidStatus?.[matchedKey];
-              return { b, matchedKey, isFriendPayer, share, pending };
-            });
+            const hist = { adjustments: model.adjustments || [] };
+            const rows = model.rows || [];
             const pendingRows = rows.filter(r => r.pending);
             const doneRows = rows.filter(r => !r.pending);
             const typeLabel = (b) => b.billType === 'ride' ? t('filterRide') : b.billType === 'loan' ? t('filterLoan') : t('filterFood');
@@ -4522,8 +4663,8 @@ Rules:
                     </span>
                   )}
                 </div>
-                {fifoSettlementMap[r.b.id] && (
-                  <p className="mt-1 text-[11px] px-2 py-0.5 rounded-md bg-subtle text-textSecondary inline-block">{fifoSettlementMap[r.b.id]}</p>
+                {r.fifoNote && (
+                  <p className="mt-1 text-[11px] px-2 py-0.5 rounded-md bg-subtle text-textSecondary inline-block">{r.fifoNote}</p>
                 )}
                 {r.isFriendPayer && r.pending && isAdmin && (
                   <button
@@ -4779,7 +4920,7 @@ Rules:
                         )}
                         <div className="flex justify-between py-1 text-textMuted text-[10px]">
                           <span>{L('หารทั้งหมด', 'Split across')}</span>
-                          <span>{L(`${Object.keys(activeBreakdown.bill.splits || {}).length} คน`, `${Object.keys(activeBreakdown.bill.splits || {}).length} people`)}</span>
+                          <span>{L(`${activeBreakdown.bill.peopleCount || Object.keys(activeBreakdown.bill.splits || {}).length} คน`, `${activeBreakdown.bill.peopleCount || Object.keys(activeBreakdown.bill.splits || {}).length} people`)}</span>
                         </div>
                       </div>
                     ) : (
@@ -5010,8 +5151,25 @@ Rules:
       );
     }
 
+    // กันหน้าดำ: ถ้ามีข้อผิดพลาดตอนแสดงผล ให้ขึ้นข้อความแทน
+    class ErrorBoundary extends React.Component {
+      constructor(props) { super(props); this.state = { error: null }; }
+      static getDerivedStateFromError(error) { return { error }; }
+      componentDidCatch(error, info) { console.error('App crashed:', error, info); }
+      render() {
+        if (!this.state.error) return this.props.children;
+        return (
+          <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24, textAlign: 'center', fontFamily: 'sans-serif' }} className="bg-bg text-textPrimary">
+            <p style={{ fontSize: 18, fontWeight: 700 }}>เกิดข้อผิดพลาด / Something went wrong</p>
+            <p style={{ fontSize: 13, opacity: 0.7, maxWidth: 360, wordBreak: 'break-word' }}>{String(this.state.error && this.state.error.message || this.state.error)}</p>
+            <button onClick={() => window.location.reload()} style={{ height: 44, padding: '0 20px', borderRadius: 12, fontWeight: 700 }} className="bg-accent">โหลดใหม่ / Reload</button>
+          </div>
+        );
+      }
+    }
+
     const root = ReactDOM.createRoot(document.getElementById('root'));
-    root.render(<App />);
+    root.render(<ErrorBoundary><App /></ErrorBoundary>);
   </script>
 
   <script>
