@@ -944,10 +944,6 @@ Rules:
       const [undoInfo, setUndoInfo] = useState(null);
       const undoTimerRef = useRef(null);
 
-      // ช่องทางรับเงิน (QR DuitNow) เก็บไว้ในเอกสารเพื่อน "ตัวเอง"
-      const [qrDraft, setQrDraft] = useState(null);       // null = ไม่เปลี่ยน, '' = ลบ, string = รูปใหม่
-      const [payInfoDraft, setPayInfoDraft] = useState(null);
-      const qrInputRef = useRef(null);
 
       // รูปใบเสร็จของบิล: null = ไม่เปลี่ยน, '' = ลบ, 'data:...' = รูปใหม่
       const [photoDraft, setPhotoDraft] = useState(null);
@@ -1112,138 +1108,6 @@ Rules:
         }
         if (saving) {
           try { await saving; } catch (e) { showToast(L('บันทึกลิงก์ไม่สำเร็จ ลิงก์นี้อาจยังใช้ไม่ได้', 'Could not save the link — it may not work yet'), 'error'); }
-        }
-      };
-
-      // ---- ช่องทางรับเงิน ----
-      const selfFriend = friends.find(f => f.isSelf) || friends.find(f => isSelfName(f.name)) || null;
-
-      const handleQrFile = (e) => {
-        const file = e.target.files && e.target.files[0];
-        e.target.value = '';
-        if (!file) return;
-        const url = URL.createObjectURL(file);
-        const img = new Image();
-        img.onload = () => {
-          const max = 640;
-          const scale = Math.min(1, max / Math.max(img.width, img.height));
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.round(img.width * scale);
-          canvas.height = Math.round(img.height * scale);
-          const ctx = canvas.getContext('2d');
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          let data = canvas.toDataURL('image/png');
-          if (data.length > 600000) data = canvas.toDataURL('image/jpeg', 0.9);
-          URL.revokeObjectURL(url);
-          setQrDraft(data);
-        };
-        img.onerror = () => { URL.revokeObjectURL(url); showToast(L('เปิดรูปไม่ได้', 'Could not open image'), 'error'); };
-        img.src = url;
-      };
-
-      const handleSavePayment = async () => {
-        if (!isAdmin || !db) return;
-        const payload = {};
-        if (qrDraft !== null) payload.paymentQr = qrDraft;
-        if (payInfoDraft !== null) payload.paymentInfo = payInfoDraft.trim();
-        if (!Object.keys(payload).length) return;
-        setIsProcessing(true);
-        try {
-          const col = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('friends');
-          if (selfFriend) await col.doc(selfFriend.id).update(payload);
-          else await col.add({ name: 'Me (Dom)', isSelf: true, isArchived: false, createdAt: Date.now(), ...payload });
-          setQrDraft(null);
-          setPayInfoDraft(null);
-          showToast(L('บันทึกช่องทางรับเงินแล้ว', 'Payment details saved'));
-        } catch (err) {
-          showToast(L('บันทึกไม่สำเร็จ', 'Save failed'), 'error');
-        } finally {
-          setIsProcessing(false);
-        }
-      };
-
-      // ---- รูปใบเสร็จ ----
-      const receiptsCol = () => db.collection('artifacts').doc(appId).collection('public').doc('data').collection('receipts');
-
-      // ย่อรูปให้ไม่เกิน ~150KB แต่ตัวหนังสือบนใบเสร็จยังอ่านออก
-      const compressReceiptImage = (file) => new Promise((resolve, reject) => {
-        const url = URL.createObjectURL(file);
-        const img = new Image();
-        img.onload = () => {
-          const LIMIT = 200000; // ความยาว data URL ≈ 150KB
-          let maxSide = 1600;
-          let out = '';
-          for (let attempt = 0; attempt < 6; attempt++) {
-            const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-            const canvas = document.createElement('canvas');
-            canvas.width = Math.round(img.width * scale);
-            canvas.height = Math.round(img.height * scale);
-            const ctx = canvas.getContext('2d');
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            for (const q of [0.72, 0.6, 0.5]) {
-              out = canvas.toDataURL('image/jpeg', q);
-              if (out.length <= LIMIT) break;
-            }
-            if (out.length <= LIMIT) break;
-            maxSide = Math.round(maxSide * 0.8);
-          }
-          URL.revokeObjectURL(url);
-          resolve(out);
-        };
-        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('bad image')); };
-        img.src = url;
-      });
-
-      const handlePhotoFile = async (e) => {
-        const file = e.target.files && e.target.files[0];
-        e.target.value = '';
-        if (!file) return;
-        try {
-          setPhotoDraft(await compressReceiptImage(file));
-        } catch (err) {
-          showToast(L('เปิดรูปไม่ได้', 'Could not open image'), 'error');
-        }
-      };
-
-      // data URL -> File แบบไม่ต้องรอ (Safari ต้องเรียก share ทันทีในคลิก)
-      const dataUrlToFile = (dataUrl, name) => {
-        const [head, b64] = dataUrl.split(',');
-        const mime = (head.match(/data:([^;]+)/) || [])[1] || 'image/jpeg';
-        const bin = atob(b64);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        return new File([bytes], name, { type: mime });
-      };
-
-      const handleSendPhotoToAI = async () => {
-        if (!photoDraft) return;
-        try { navigator.clipboard.writeText(RECEIPT_AI_PROMPT).catch(() => {}); } catch (e) {}
-        const file = dataUrlToFile(photoDraft, 'receipt.jpg');
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
-          try {
-            await navigator.share({ files: [file], text: RECEIPT_AI_PROMPT });
-            showToast(L('เลือกแอป Claude หรือ Gemini แล้วส่ง · ถ้าคำสั่งไม่ติดไป ให้กดวาง (คัดลอกไว้ให้แล้ว)', 'Pick Claude or Gemini and send · if the prompt is missing, paste it (already copied)'));
-          } catch (err) {
-            if (!(err && err.name === 'AbortError')) showToast(L('แชร์ไม่สำเร็จ', 'Share failed'), 'error');
-          }
-        } else {
-          showToast(L('เครื่องนี้แชร์รูปตรงไม่ได้ — คัดลอกคำสั่งให้แล้ว แนบรูปเองในแอป AI', 'This device can\'t share images — prompt copied, attach the photo in your AI app'), 'error');
-        }
-      };
-
-      const openBillPhoto = async (billId) => {
-        if (!db) return;
-        setPhotoViewer({ loading: true });
-        try {
-          const snap = await receiptsCol().doc(billId).get();
-          const img = snap.exists ? (snap.data() || {}).image : '';
-          setPhotoViewer(img ? { src: img } : { error: true });
-        } catch (err) {
-          setPhotoViewer({ error: true });
         }
       };
 
@@ -4346,49 +4210,6 @@ Rules:
                     )}
                   </div>
 
-                  {/* ช่องทางรับเงิน */}
-                  {isAdmin && (() => {
-                    const shownQr = qrDraft !== null ? qrDraft : (selfFriend?.paymentQr || '');
-                    const shownInfo = payInfoDraft !== null ? payInfoDraft : (selfFriend?.paymentInfo || '');
-                    const dirty = qrDraft !== null || payInfoDraft !== null;
-                    return (
-                      <div className="space-y-1.5">
-                        <p className="text-xs font-semibold text-textSecondary px-1">{L('ช่องทางรับเงิน', 'Payment details')}</p>
-                        <div className="bg-surface rounded-2xl p-4 card-shadow space-y-3">
-                          <div className="flex gap-4 items-start">
-                            <button
-                              type="button"
-                              onClick={() => qrInputRef.current && qrInputRef.current.click()}
-                              aria-label={L('อัปโหลด QR', 'Upload QR')}
-                              className="w-28 h-28 shrink-0 rounded-xl border border-dashed border-line bg-subtle hover:bg-line flex items-center justify-center overflow-hidden transition"
-                            >
-                              {shownQr
-                                ? <img src={shownQr} alt="" className="w-full h-full object-contain bg-white" />
-                                : <span className="text-xs text-textSecondary px-2 text-center">{L('+ อัปโหลด QR DuitNow', '+ Upload DuitNow QR')}</span>}
-                            </button>
-                            <label className="flex-1 min-w-0 block text-xs text-textSecondary">
-                              {L('ชื่อ / เลขบัญชี (ไม่บังคับ)', 'Account name / number (optional)')}
-                              <textarea
-                                rows={3}
-                                value={shownInfo}
-                                onChange={(e) => setPayInfoDraft(e.target.value)}
-                                placeholder={L('เช่น Maybank 1234 5678 · Phuripat', 'e.g. Maybank 1234 5678 · Phuripat')}
-                                className="mt-1 w-full bg-subtle border border-line focus:border-accent rounded-xl px-3 py-2 text-sm text-textPrimary outline-none resize-none"
-                              />
-                            </label>
-                          </div>
-                          <p className="text-[11px] text-textMuted">{L('แสดงในสเตตเมนต์ รูปที่ส่งออก และลิงก์ที่ส่งให้เพื่อน เมื่อเพื่อนมียอดค้างคุณ · ครอปรูปให้เหลือแค่ QR จะสแกนง่ายที่สุด', 'Shown on statements, exported images and shared links when a friend owes you · crop the image to just the QR for easy scanning')}</p>
-                          <div className="flex gap-2">
-                            <button onClick={handleSavePayment} disabled={!dirty || isProcessing} className="flex-1 h-11 rounded-xl bg-accent hover:bg-accent-hover font-bold text-sm transition disabled:opacity-40">{t('save')}</button>
-                            {shownQr && <button onClick={() => setQrDraft('')} className="h-11 px-4 rounded-xl text-sm font-semibold text-coral hover:bg-coral-subtle transition">{L('ลบ QR', 'Remove QR')}</button>}
-                            {dirty && <button onClick={() => { setQrDraft(null); setPayInfoDraft(null); }} className="h-11 px-4 rounded-xl text-sm font-semibold text-textSecondary hover:bg-subtle transition">{t('cancel')}</button>}
-                          </div>
-                          <input type="file" accept="image/*" ref={qrInputRef} onChange={handleQrFile} className="hidden" />
-                        </div>
-                      </div>
-                    );
-                  })()}
-
                   {/* สำรอง / กู้คืนข้อมูล */}
                   <div className="space-y-1.5">
                     <p className="text-xs font-semibold text-textSecondary px-1">{L('สำรองข้อมูล', 'Backup')}</p>
@@ -4562,8 +4383,6 @@ Rules:
           {(publicToken ? (friends.find(f => f.shareToken === publicToken) || {}).name : selectedFriendForHistory) && (() => {
             const fName = publicToken ? friends.find(f => f.shareToken === publicToken).name : selectedFriendForHistory;
             const isPublicView = !!publicToken;
-            const payQr = selfFriend?.paymentQr || '';
-            const payInfo = selfFriend?.paymentInfo || '';
             const bal = friendBalances[fName] || { billsOwed: 0, adjustedOwed: 0, totalOwed: 0 };
             const owesMe = bal.totalOwed > 0;
             const hist = getFriendHistory(fName);
@@ -4688,16 +4507,6 @@ Rules:
                         <p className="text-[11px] text-textMuted">{t('appTitle')} · {shortDate(localDateStr())}</p>
                       </div>
 
-                      {owesMe && (payQr || payInfo) && (
-                        <div className="bg-surface rounded-2xl p-4 card-shadow flex items-center gap-4">
-                          {payQr && <img src={payQr} alt={L('QR สำหรับโอนเงิน', 'Payment QR code')} className="w-32 h-32 rounded-xl bg-white p-1.5 object-contain shrink-0" />}
-                          <div className="min-w-0 space-y-1">
-                            <p className="text-xs text-textSecondary">{payQr ? L('สแกนเพื่อโอนให้ Dom', 'Scan to pay Dom') : L('โอนให้ Dom', 'Pay Dom')}</p>
-                            <p className="font-mono text-xl font-bold tabular">{bal.totalOwed.toFixed(2)} <span className="font-sans text-xs font-medium text-textSecondary">RM</span></p>
-                            {payInfo && <p className="text-xs text-textPrimary whitespace-pre-line break-words">{payInfo}</p>}
-                          </div>
-                        </div>
-                      )}
 
                       {pendingRows.length > 0 && (
                         <div className="space-y-1.5">
