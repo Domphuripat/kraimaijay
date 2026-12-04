@@ -879,6 +879,710 @@ Rules:
       )
     };
 
+    // ===================== การเงินของฉัน (รายรับรายจ่าย) =====================
+    // ข้อมูลเก็บใต้ users/{uid} อ่าน/เขียนได้เฉพาะเจ้าของ (ตาม Firestore Rules)
+    // - transactions: { type: 'expense'|'income'|'transfer'|'adjust', amount, currency, rate, amountRM,
+    //                   categoryId, accountId, toAccountId, date, note, createdAt }
+    // - accounts:     { name, kind: 'cash'|'bank'|'ewallet'|'credit', opening, archived, createdAt }
+    // ส่วนของเราในบิลที่หารกับเพื่อน = รายจ่าย (แสดงอัตโนมัติ ไม่ได้เก็บซ้ำ และไม่ตัดยอดบัญชี)
+
+    const FIN_EXPENSE_CATS = [
+      { id: 'food', th: 'อาหาร', en: 'Food', icon: '🍜' },
+      { id: 'drink', th: 'เครื่องดื่ม', en: 'Drinks', icon: '🧋' },
+      { id: 'transport', th: 'เดินทาง', en: 'Transport', icon: '🚗' },
+      { id: 'groceries', th: 'ของใช้', en: 'Groceries', icon: '🛒' },
+      { id: 'shopping', th: 'ช็อปปิ้ง', en: 'Shopping', icon: '🛍️' },
+      { id: 'bills', th: 'ค่าน้ำไฟ/บิล', en: 'Bills', icon: '💡' },
+      { id: 'home', th: 'ที่พัก', en: 'Housing', icon: '🏠' },
+      { id: 'health', th: 'สุขภาพ', en: 'Health', icon: '💊' },
+      { id: 'fun', th: 'บันเทิง', en: 'Fun', icon: '🎮' },
+      { id: 'travel', th: 'เที่ยว', en: 'Travel', icon: '✈️' },
+      { id: 'study', th: 'การศึกษา', en: 'Study', icon: '📚' },
+      { id: 'gift', th: 'ให้/ทำบุญ', en: 'Gifts', icon: '🎁' },
+      { id: 'other', th: 'อื่นๆ', en: 'Other', icon: '•' },
+    ];
+    const FIN_INCOME_CATS = [
+      { id: 'salary', th: 'เงินเดือน', en: 'Salary', icon: '💼' },
+      { id: 'family', th: 'เงินจากบ้าน', en: 'Family', icon: '🏡' },
+      { id: 'side', th: 'งานเสริม', en: 'Side job', icon: '🧰' },
+      { id: 'bonus', th: 'โบนัส', en: 'Bonus', icon: '⭐' },
+      { id: 'refund', th: 'เงินคืน', en: 'Refund', icon: '↩️' },
+      { id: 'gift_in', th: 'ได้รับ', en: 'Received', icon: '🎁' },
+      { id: 'other_in', th: 'อื่นๆ', en: 'Other', icon: '•' },
+    ];
+    const FIN_ACCOUNT_KINDS = [
+      { id: 'cash', th: 'เงินสด', en: 'Cash' },
+      { id: 'bank', th: 'ธนาคาร', en: 'Bank' },
+      { id: 'ewallet', th: 'e-Wallet', en: 'e-Wallet' },
+      { id: 'credit', th: 'บัตรเครดิต', en: 'Credit card' },
+    ];
+    const FIN_CURRENCIES = ['RM', 'THB', 'LAK', 'SGD', 'USD'];
+    const finCat = (id) => FIN_EXPENSE_CATS.find(c => c.id === id) || FIN_INCOME_CATS.find(c => c.id === id) || { id, th: id || '-', en: id || '-', icon: '•' };
+    const fmtMoney = (n) => (Math.round((Number(n) || 0) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+    // ส่วนของเราในบิลเพื่อน -> รายจ่ายเสมือน (ยืมเงินไม่นับ เพราะไม่ใช่รายจ่าย)
+    const billsToExpenses = (bills) => bills.flatMap(b => {
+      if (b.billType === 'loan') return [];
+      const myKey = Object.keys(b.splits || {}).find(k => isSelfName(k));
+      const share = myKey ? Number(b.splits[myKey]) || 0 : 0;
+      if (share <= 0) return [];
+      return [{
+        id: 'bill_' + b.id, virtual: true, type: 'expense', amount: share, currency: 'RM', rate: 1, amountRM: r2(share),
+        categoryId: b.billType === 'ride' ? 'transport' : 'food', date: b.date || '', note: b.name || '', createdAt: b.createdAt || 0
+      }];
+    });
+
+    // ยอดคงเหลือของแต่ละบัญชี = ยอดตั้งต้น + รายรับ − รายจ่าย ± โอน ± ปรับยอด
+    const computeBalances = (accounts, txns) => {
+      const bal = {};
+      accounts.forEach(a => { bal[a.id] = Number(a.opening) || 0; });
+      txns.forEach(tx => {
+        const amt = Number(tx.amountRM) || 0;
+        if (tx.type === 'income' && tx.accountId in bal) bal[tx.accountId] += amt;
+        else if (tx.type === 'expense' && tx.accountId in bal) bal[tx.accountId] -= amt;
+        else if (tx.type === 'transfer') {
+          if (tx.accountId in bal) bal[tx.accountId] -= amt;
+          if (tx.toAccountId in bal) bal[tx.toAccountId] += amt;
+        } else if (tx.type === 'adjust' && tx.accountId in bal) bal[tx.accountId] += amt;
+      });
+      Object.keys(bal).forEach(k => { bal[k] = r2(bal[k]); });
+      return bal;
+    };
+
+    const monthSummary = (txns, month) => {
+      let income = 0, expense = 0;
+      const byCat = {};
+      txns.forEach(tx => {
+        if (!(tx.date || '').startsWith(month)) return;
+        const amt = Number(tx.amountRM) || 0;
+        if (tx.type === 'income') income += amt;
+        if (tx.type === 'expense') { expense += amt; byCat[tx.categoryId] = (byCat[tx.categoryId] || 0) + amt; }
+      });
+      return { income: r2(income), expense: r2(expense), net: r2(income - expense), byCat };
+    };
+
+    // ---------- ฟอร์มจดรายการ (แยกเป็นคอมโพเนนต์ของตัวเอง กันฟอร์มรีเซ็ตเวลาหน้าหลักเปลี่ยน) ----------
+    function FinTxSheet({ initial, onClose, ctx }) {
+        const { activeAccounts, say, saveTx, deleteTx, lang, L, busy } = ctx;
+        const editing = initial && initial.id;
+        const [type, setType] = useState(initial?.type === 'adjust' ? 'expense' : (initial?.type || 'expense'));
+        const [amount, setAmount] = useState(initial ? String(initial.amount ?? initial.amountRM ?? '') : '');
+        const [currency, setCurrency] = useState(initial?.currency || 'RM');
+        const savedRates = (() => { try { return JSON.parse(localStorage.getItem('kmj_rates') || '{}'); } catch (e) { return {}; } })();
+        const [rate, setRate] = useState(initial?.rate && initial.currency !== 'RM' ? String(initial.rate) : '');
+        const [categoryId, setCategoryId] = useState(initial?.categoryId || 'food');
+        const firstAcct = activeAccounts[0]?.id || '';
+        const [accountId, setAccountId] = useState(initial?.accountId || (() => { try { return localStorage.getItem('kmj_last_acct') || firstAcct; } catch (e) { return firstAcct; } })());
+        const [toAccountId, setToAccountId] = useState(initial?.toAccountId || (activeAccounts[1]?.id || ''));
+        const [date, setDate] = useState(initial?.date || localDateStr());
+        const [note, setNote] = useState(initial?.note || '');
+        const cats = type === 'income' ? FIN_INCOME_CATS : FIN_EXPENSE_CATS;
+        const effRate = currency === 'RM' ? 1 : (parseFloat(rate) || parseFloat(savedRates[currency]) || 0);
+        const amt = parseFloat(String(amount).replace(/,/g, '')) || 0;
+        const amountRM = r2(amt * effRate);
+        const validAcct = activeAccounts.some(a => a.id === accountId);
+
+        useEffect(() => { if (!cats.some(c => c.id === categoryId)) setCategoryId(cats[0].id); }, [type]);
+
+        const submit = async () => {
+          if (amt <= 0) return say(L('ใส่จำนวนเงินก่อน', 'Enter an amount'), 'error');
+          if (currency !== 'RM' && !effRate) return say(L(`ใส่อัตราแลกเปลี่ยน 1 ${currency} = ? RM`, `Enter the rate: 1 ${currency} = ? RM`), 'error');
+          if (!validAcct) return say(L('เลือกบัญชีก่อน', 'Pick an account'), 'error');
+          if (type === 'transfer' && (!toAccountId || toAccountId === accountId)) return say(L('เลือกบัญชีปลายทางที่ต่างจากต้นทาง', 'Pick a different destination account'), 'error');
+          if (currency !== 'RM') {
+            try { localStorage.setItem('kmj_rates', JSON.stringify({ ...savedRates, [currency]: effRate })); } catch (e) {}
+          }
+          try { localStorage.setItem('kmj_last_acct', accountId); } catch (e) {}
+          const data = {
+            type, amount: r2(amt), currency, rate: effRate, amountRM,
+            categoryId: type === 'transfer' ? '' : categoryId,
+            accountId, toAccountId: type === 'transfer' ? toAccountId : '',
+            date, note: note.trim(), createdAt: initial?.createdAt || 0
+          };
+          if (await saveTx(data, editing ? initial.id : null)) onClose();
+        };
+
+        const AcctPicker = ({ value, onChange, label }) => (
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold text-textSecondary">{label}</p>
+            <div className="flex flex-wrap gap-1.5">
+              {activeAccounts.map(a => (
+                <button key={a.id} type="button" onClick={() => onChange(a.id)} className={`h-9 px-3 rounded-full text-[13px] transition ${value === a.id ? 'chip-on font-semibold' : 'bg-subtle text-textPrimary border border-line'}`}>{a.name}</button>
+              ))}
+              {activeAccounts.length === 0 && <span className="text-xs text-coral">{L('ยังไม่มีบัญชี — สร้างที่แท็บบัญชีก่อน', 'No accounts yet — create one in Accounts')}</span>}
+            </div>
+          </div>
+        );
+
+        return (
+          <div className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
+            <div role="dialog" aria-modal="true" aria-label={editing ? L('แก้ไขรายการ', 'Edit entry') : L('จดรายการ', 'New entry')} className="bg-surface w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl max-h-[94vh] flex flex-col float-shadow" onClick={e => e.stopPropagation()}>
+              <div className="px-5 pt-3 pb-2 space-y-3 overflow-y-auto">
+                <div className="sm:hidden mx-auto w-10 h-1 rounded-full bg-line" aria-hidden="true"></div>
+                <div className="flex justify-between items-center">
+                  <h3 className="font-bold text-[17px] text-textPrimary">{editing ? L('แก้ไขรายการ', 'Edit entry') : L('จดรายการ', 'New entry')}</h3>
+                  <button type="button" onClick={onClose} aria-label={L('ปิด', 'Close')} className="w-10 h-10 -mr-2 rounded-full flex items-center justify-center text-textSecondary hover:bg-subtle">
+                    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1 bg-subtle p-1 rounded-xl border border-line">
+                  {[['expense', L('รายจ่าย', 'Expense')], ['income', L('รายรับ', 'Income')], ['transfer', L('โอน', 'Transfer')]].map(([id, lbl]) => (
+                    <button key={id} type="button" onClick={() => setType(id)} className={`h-10 rounded-[9px] text-[13px] transition ${type === id ? 'bg-surface text-textPrimary font-bold card-shadow' : 'text-textSecondary'}`}>{lbl}</button>
+                  ))}
+                </div>
+
+                <label className="block">
+                  <span className="sr-only">{L('จำนวนเงิน', 'Amount')}</span>
+                  <div className="flex items-baseline gap-2 border-b-2 border-line focus-within:border-accent pb-1">
+                    <input
+                      type="text" inputMode="decimal" autoFocus={!editing}
+                      value={amount} onChange={e => setAmount(e.target.value.replace(/[^0-9.,]/g, ''))}
+                      placeholder="0.00"
+                      className={`flex-1 min-w-0 bg-transparent font-mono text-[40px] font-bold tabular outline-none ${type === 'income' ? 'text-mint' : 'text-textPrimary'}`}
+                    />
+                    <span className="text-base font-semibold text-textSecondary">{currency}</span>
+                  </div>
+                </label>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {FIN_CURRENCIES.map(c => (
+                    <button key={c} type="button" onClick={() => setCurrency(c)} className={`h-8 px-3 rounded-full text-xs transition ${currency === c ? 'chip-on font-semibold' : 'bg-subtle text-textSecondary border border-line'}`}>{c}</button>
+                  ))}
+                </div>
+                {currency !== 'RM' && (
+                  <div className="flex items-center gap-2 text-sm bg-subtle rounded-xl px-3 py-2">
+                    <span className="text-textSecondary shrink-0">1 {currency} =</span>
+                    <input type="text" inputMode="decimal" value={rate} onChange={e => setRate(e.target.value.replace(/[^0-9.]/g, ''))} placeholder={savedRates[currency] ? String(savedRates[currency]) : L('อัตรา', 'rate')} aria-label={L('อัตราแลกเปลี่ยน', 'Exchange rate')} className="w-24 bg-surface border border-line rounded-lg px-2 h-9 font-mono text-textPrimary outline-none focus:border-accent" />
+                    <span className="text-textSecondary">RM</span>
+                    <span className="ml-auto font-mono font-bold">{effRate ? `≈ ${fmtMoney(amountRM)} RM` : ''}</span>
+                  </div>
+                )}
+
+                {type !== 'transfer' && (
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {cats.map(c => (
+                      <button key={c.id} type="button" onClick={() => setCategoryId(c.id)} className={`h-16 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] transition ${categoryId === c.id ? 'chip-on font-semibold' : 'bg-subtle text-textPrimary'}`}>
+                        <span className="text-lg leading-none" aria-hidden="true">{c.icon}</span>
+                        <span className="truncate max-w-full px-1">{lang === 'th' ? c.th : c.en}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <AcctPicker value={accountId} onChange={setAccountId} label={type === 'transfer' ? L('จากบัญชี', 'From') : type === 'income' ? L('เข้าบัญชี', 'Into') : L('จ่ายจากบัญชี', 'Paid from')} />
+                {type === 'transfer' && <AcctPicker value={toAccountId} onChange={setToAccountId} label={L('ไปบัญชี', 'To')} />}
+
+                <div className="grid grid-cols-[140px_minmax(0,1fr)] gap-2">
+                  <label className="block text-xs font-semibold text-textSecondary">{L('วันที่', 'Date')}
+                    <input type="date" value={date} onChange={e => setDate(e.target.value)} className="mt-1 w-full h-11 bg-subtle border border-line rounded-xl px-2 text-sm text-textPrimary outline-none focus:border-accent" />
+                  </label>
+                  <label className="block text-xs font-semibold text-textSecondary">{L('บันทึกช่วยจำ', 'Note')}
+                    <input type="text" value={note} onChange={e => setNote(e.target.value)} placeholder={L('เช่น ข้าวมันไก่', 'e.g. lunch')} className="mt-1 w-full h-11 bg-subtle border border-line rounded-xl px-3 text-sm text-textPrimary outline-none focus:border-accent" />
+                  </label>
+                </div>
+              </div>
+              <div className="px-5 pt-3 border-t border-line flex gap-2" style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))' }}>
+                {editing && (
+                  <button type="button" onClick={async () => { if (await deleteTx(initial.id)) onClose(); }} className="h-12 px-4 rounded-xl text-sm font-semibold text-coral hover:bg-coral-subtle transition">{L('ลบ', 'Delete')}</button>
+                )}
+                <button type="button" onClick={submit} disabled={busy} className="flex-1 h-12 rounded-xl bg-accent hover:bg-accent-hover font-bold text-sm transition disabled:opacity-50">
+                  {busy ? L('กำลังบันทึก...', 'Saving...') : L('บันทึก', 'Save')}{currency !== 'RM' && amountRM > 0 ? ` · ${fmtMoney(amountRM)} RM` : ''}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+    }
+
+
+    // ---------- ฟอร์มบัญชี ----------
+
+    function FinAcctSheet({ acct, onClose, ctx }) {
+        const { say, saveTx, saveAccount, lang, L, busy, balances, txns, userDoc } = ctx;
+        const [name, setName] = useState(acct?.name || '');
+        const [kind, setKind] = useState(acct?.kind || 'bank');
+        const [opening, setOpening] = useState(acct ? String(acct.opening ?? 0) : '');
+        const [actual, setActual] = useState('');
+        const current = acct ? (balances[acct.id] || 0) : 0;
+        const hasTx = acct ? txns.some(tx => tx.accountId === acct.id || tx.toAccountId === acct.id) : false;
+
+        const submit = async () => {
+          if (!name.trim()) return say(L('ใส่ชื่อบัญชี', 'Enter a name'), 'error');
+          const data = { name: name.trim(), kind, opening: r2(parseFloat(opening) || 0) };
+          if (await saveAccount(data, acct?.id)) onClose();
+        };
+        const matchBalance = async () => {
+          const target = parseFloat(actual);
+          if (isNaN(target)) return say(L('ใส่ยอดจริงในบัญชี', 'Enter the real balance'), 'error');
+          const delta = r2(target - current);
+          if (delta === 0) return say(L('ยอดตรงอยู่แล้ว', 'Already matches'));
+          const ok = await saveTx({ type: 'adjust', amount: delta, currency: 'RM', rate: 1, amountRM: delta, categoryId: '', accountId: acct.id, toAccountId: '', date: localDateStr(), note: L('ปรับยอดให้ตรงกับยอดจริง', 'Matched real balance'), createdAt: 0 });
+          if (ok) setActual('');
+        };
+        const archive = async () => { if (await saveAccount({ archived: !acct.archived }, acct.id)) onClose(); };
+        const remove = async () => {
+          if (hasTx) return say(L('บัญชีนี้มีรายการอยู่ ใช้ "ปิดบัญชี" แทน', 'This account has entries — close it instead'), 'error');
+          if (!confirm(L(`ลบบัญชี "${acct.name}" ใช่ไหม?`, `Delete "${acct.name}"?`))) return;
+          try { await userDoc.collection('accounts').doc(acct.id).delete(); say(L('ลบแล้ว', 'Deleted')); onClose(); }
+          catch (e) { say(L('ลบไม่สำเร็จ', 'Delete failed'), 'error'); }
+        };
+
+        return (
+          <div className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
+            <div role="dialog" aria-modal="true" aria-label={acct ? acct.name : L('เพิ่มบัญชี', 'New account')} className="bg-surface w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl px-5 pt-3 space-y-3 float-shadow max-h-[92vh] overflow-y-auto" style={{ paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom, 0px))' }} onClick={e => e.stopPropagation()}>
+              <div className="sm:hidden mx-auto w-10 h-1 rounded-full bg-line" aria-hidden="true"></div>
+              <div className="flex justify-between items-center">
+                <h3 className="font-bold text-[17px] text-textPrimary">{acct ? acct.name : L('เพิ่มบัญชี', 'New account')}</h3>
+                <button type="button" onClick={onClose} aria-label={L('ปิด', 'Close')} className="w-10 h-10 -mr-2 rounded-full flex items-center justify-center text-textSecondary hover:bg-subtle">
+                  <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                </button>
+              </div>
+              {acct && (
+                <div className="bg-subtle rounded-2xl p-3.5 space-y-2.5">
+                  <p className="text-xs text-textSecondary">{L('ยอดตามแอป', 'Balance in app')}</p>
+                  <p className={`font-mono text-2xl font-bold tabular ${current < 0 ? 'text-coral' : ''}`}>{current < 0 ? '−' : ''}{fmtMoney(Math.abs(current))} RM</p>
+                  <div className="flex gap-2">
+                    <input type="text" inputMode="decimal" value={actual} onChange={e => setActual(e.target.value.replace(/[^0-9.\-]/g, ''))} placeholder={L('ยอดจริงในแอปธนาคาร', 'Real balance')} aria-label={L('ยอดจริง', 'Real balance')} className="flex-1 min-w-0 h-11 bg-surface border border-line rounded-xl px-3 font-mono text-sm outline-none focus:border-accent" />
+                    <button type="button" onClick={matchBalance} disabled={busy} className="h-11 px-3 rounded-xl bg-surface border border-line hover:bg-line text-xs font-semibold text-textPrimary transition disabled:opacity-50">{L('ปรับยอดให้ตรง', 'Match real balance')}</button>
+                  </div>
+                </div>
+              )}
+              <label className="block text-xs font-semibold text-textSecondary">{L('ชื่อบัญชี', 'Name')}
+                <input type="text" value={name} onChange={e => setName(e.target.value)} placeholder={L('เช่น Maybank, เงินสด', 'e.g. Maybank, Cash')} className="mt-1 w-full h-11 bg-subtle border border-line rounded-xl px-3 text-sm text-textPrimary outline-none focus:border-accent" />
+              </label>
+              <div className="grid grid-cols-4 gap-1 bg-subtle p-1 rounded-xl border border-line">
+                {FIN_ACCOUNT_KINDS.map(k => (
+                  <button key={k.id} type="button" onClick={() => setKind(k.id)} className={`h-10 rounded-[9px] text-[12px] transition ${kind === k.id ? 'bg-surface text-textPrimary font-bold card-shadow' : 'text-textSecondary'}`}>{lang === 'th' ? k.th : k.en}</button>
+                ))}
+              </div>
+              <label className="block text-xs font-semibold text-textSecondary">{L('ยอดตั้งต้น (RM)', 'Opening balance (RM)')}
+                <input type="text" inputMode="decimal" value={opening} onChange={e => setOpening(e.target.value.replace(/[^0-9.\-]/g, ''))} placeholder="0.00" className="mt-1 w-full h-11 bg-subtle border border-line rounded-xl px-3 font-mono text-sm text-textPrimary outline-none focus:border-accent" />
+                <span className="block mt-1 text-[11px] font-normal text-textMuted">{L('บัตรเครดิต: ใส่ยอดค้างเป็นเลขติดลบ เช่น -350', 'Credit card: enter what you owe as negative, e.g. -350')}</span>
+              </label>
+              <button type="button" onClick={submit} disabled={busy} className="w-full h-12 rounded-xl bg-accent hover:bg-accent-hover font-bold text-sm transition disabled:opacity-50">{L('บันทึก', 'Save')}</button>
+              {acct && (
+                <div className="flex gap-2">
+                  <button type="button" onClick={archive} className="flex-1 h-11 rounded-xl bg-subtle hover:bg-line text-xs font-semibold text-textPrimary transition">{acct.archived ? L('เปิดบัญชีอีกครั้ง', 'Reopen') : L('ปิดบัญชี (ซ่อน)', 'Close (hide)')}</button>
+                  <button type="button" onClick={remove} className="h-11 px-4 rounded-xl text-xs font-semibold text-coral hover:bg-coral-subtle transition">{L('ลบ', 'Delete')}</button>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+    }
+
+
+
+    function FinanceView({ db, appId, uid, bills, receivableTotal, lang, L }) {
+      const [tab, setTab] = useState(() => { try { return localStorage.getItem('kmj_fin_tab') || 'overview'; } catch (e) { return 'overview'; } });
+      const [accounts, setAccounts] = useState([]);
+      const [txns, setTxns] = useState([]);
+      const [loaded, setLoaded] = useState(false);
+      const [month, setMonth] = useState(localDateStr().slice(0, 7));
+      const [listFilter, setListFilter] = useState('all');
+      const [sheet, setSheet] = useState(null);       // ฟอร์มรายการ: { tx?: existing }
+      const [acctSheet, setAcctSheet] = useState(null); // ฟอร์มบัญชี: { acct?: existing }
+      const [busy, setBusy] = useState(false);
+      const [toastMsg, setToastMsg] = useState(null);
+
+      const say = (msg, kind = 'ok') => { setToastMsg({ msg, kind }); setTimeout(() => setToastMsg(null), 2600); };
+      useEffect(() => { try { localStorage.setItem('kmj_fin_tab', tab); } catch (e) {} }, [tab]);
+
+      const userDoc = useMemo(() => (db && uid ? db.collection('artifacts').doc(appId).collection('users').doc(uid) : null), [db, appId, uid]);
+
+      useEffect(() => {
+        if (!userDoc) return;
+        let got = 0;
+        const done = () => { got += 1; if (got >= 2) setLoaded(true); };
+        const u1 = userDoc.collection('accounts').onSnapshot(snap => {
+          const list = [];
+          snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+          list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+          setAccounts(list); done();
+        }, err => { console.warn('accounts:', err && err.code); done(); });
+        const u2 = userDoc.collection('transactions').onSnapshot(snap => {
+          const list = [];
+          snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+          setTxns(list); done();
+        }, err => { console.warn('transactions:', err && err.code); done(); });
+        return () => { u1(); u2(); };
+      }, [userDoc]);
+
+      const billExpenses = useMemo(() => billsToExpenses(bills || []), [bills]);
+      const allTx = useMemo(() => [...txns, ...billExpenses].sort((a, b) =>
+        (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0)), [txns, billExpenses]);
+      const balances = useMemo(() => computeBalances(accounts, txns), [accounts, txns]);
+      const activeAccounts = accounts.filter(a => !a.archived);
+      const totalBalance = r2(activeAccounts.reduce((s, a) => s + (balances[a.id] || 0), 0));
+      const summary = useMemo(() => monthSummary(allTx, month), [allTx, month]);
+      const acctName = (id) => (accounts.find(a => a.id === id) || {}).name || '—';
+      const catLabel = (id) => { const c = finCat(id); return `${c.icon} ${lang === 'th' ? c.th : c.en}`; };
+
+      const monthLabel = (() => {
+        const [y, m] = month.split('-').map(Number);
+        return new Date(y, m - 1, 1).toLocaleDateString(lang === 'th' ? 'th-TH' : 'en-GB', { month: 'long', year: 'numeric' });
+      })();
+      const shiftMonth = (d) => {
+        const [y, m] = month.split('-').map(Number);
+        const x = new Date(y, m - 1 + d, 1);
+        setMonth(`${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`);
+      };
+      const dayLabel = (ds) => {
+        if (!ds) return '—';
+        const today = localDateStr();
+        const yd = new Date(); yd.setDate(yd.getDate() - 1);
+        const [yy, mm, dd] = ds.split('-').map(Number);
+        const lbl = new Date(yy, (mm || 1) - 1, dd || 1).toLocaleDateString(lang === 'th' ? 'th-TH' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+        if (ds === today) return `${L('วันนี้', 'Today')} · ${lbl}`;
+        if (ds === localDateStr(yd)) return `${L('เมื่อวาน', 'Yesterday')} · ${lbl}`;
+        return lbl;
+      };
+
+      // ---------- บันทึก ----------
+      const saveTx = async (data, existingId) => {
+        if (!userDoc) return false;
+        setBusy(true);
+        try {
+          const col = userDoc.collection('transactions');
+          if (existingId) await col.doc(existingId).set({ ...data, createdAt: data.createdAt || Date.now() });
+          else await col.add({ ...data, createdAt: Date.now() });
+          say(L('บันทึกแล้ว', 'Saved'));
+          return true;
+        } catch (err) {
+          say(L('บันทึกไม่สำเร็จ — เช็กว่าอัปเดต Firestore Rules แล้ว', 'Save failed — check Firestore Rules'), 'error');
+          return false;
+        } finally { setBusy(false); }
+      };
+      const deleteTx = async (id) => {
+        if (!userDoc || !confirm(L('ลบรายการนี้ใช่ไหม?', 'Delete this entry?'))) return false;
+        try { await userDoc.collection('transactions').doc(id).delete(); say(L('ลบแล้ว', 'Deleted')); return true; }
+        catch (err) { say(L('ลบไม่สำเร็จ', 'Delete failed'), 'error'); return false; }
+      };
+      const saveAccount = async (data, existingId) => {
+        if (!userDoc) return false;
+        setBusy(true);
+        try {
+          const col = userDoc.collection('accounts');
+          if (existingId) await col.doc(existingId).update(data);
+          else await col.add({ ...data, archived: false, createdAt: Date.now() });
+          say(L('บันทึกบัญชีแล้ว', 'Account saved'));
+          return true;
+        } catch (err) {
+          say(L('บันทึกไม่สำเร็จ — เช็กว่าอัปเดต Firestore Rules แล้ว', 'Save failed — check Firestore Rules'), 'error');
+          return false;
+        } finally { setBusy(false); }
+      };
+      const createStarterAccounts = async () => {
+        if (!userDoc) return;
+        setBusy(true);
+        try {
+          const col = userDoc.collection('accounts');
+          const now = Date.now();
+          await col.add({ name: L('เงินสด', 'Cash'), kind: 'cash', opening: 0, archived: false, createdAt: now });
+          await col.add({ name: L('บัญชีธนาคาร', 'Bank account'), kind: 'bank', opening: 0, archived: false, createdAt: now + 1 });
+          await col.add({ name: "Touch 'n Go", kind: 'ewallet', opening: 0, archived: false, createdAt: now + 2 });
+          say(L('สร้างบัญชีเริ่มต้นแล้ว แก้ยอดตั้งต้นได้ที่แท็บบัญชี', 'Starter accounts created — set opening balances in Accounts'));
+        } catch (err) {
+          say(L('สร้างไม่สำเร็จ — เช็กว่าอัปเดต Firestore Rules แล้ว', 'Failed — check Firestore Rules'), 'error');
+        } finally { setBusy(false); }
+      };
+
+      // ---------- ชิ้นส่วน UI ----------
+      const Card = ({ children, className = '' }) => <div className={`bg-surface rounded-[20px] p-4 card-shadow ${className}`}>{children}</div>;
+      const Money = ({ v, className = '' }) => <span className={`font-mono font-bold tabular ${className}`}>{fmtMoney(v)}</span>;
+
+      const MonthSwitch = () => (
+        <div className="flex items-center gap-1 bg-surface rounded-full card-shadow p-1">
+          <button onClick={() => shiftMonth(-1)} aria-label={L('เดือนก่อน', 'Previous month')} className="w-9 h-9 rounded-full hover:bg-subtle flex items-center justify-center text-textPrimary">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 5l-7 7 7 7" /></svg>
+          </button>
+          <span className="text-[13px] font-semibold text-textPrimary px-1 min-w-[96px] text-center">{monthLabel}</span>
+          <button onClick={() => shiftMonth(1)} aria-label={L('เดือนถัดไป', 'Next month')} className="w-9 h-9 rounded-full hover:bg-subtle flex items-center justify-center text-textPrimary">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 5l7 7-7 7" /></svg>
+          </button>
+        </div>
+      );
+
+      const TxRow = ({ tx, last }) => {
+        const isIn = tx.type === 'income' || (tx.type === 'adjust' && tx.amountRM > 0);
+        const isOut = tx.type === 'expense' || (tx.type === 'adjust' && tx.amountRM < 0);
+        const title = tx.type === 'transfer'
+          ? `${acctName(tx.accountId)} → ${acctName(tx.toAccountId)}`
+          : tx.type === 'adjust' ? L('ปรับยอดบัญชี', 'Balance adjustment') : (tx.note || (lang === 'th' ? finCat(tx.categoryId).th : finCat(tx.categoryId).en));
+        const sub = tx.virtual
+          ? `${catLabel(tx.categoryId)} · ${L('ส่วนของฉันในบิลเพื่อน', 'My share of a group bill')}`
+          : tx.type === 'transfer' ? (tx.note || L('โอนระหว่างบัญชี', 'Transfer'))
+          : `${tx.type === 'adjust' ? acctName(tx.accountId) : catLabel(tx.categoryId)}${tx.type !== 'adjust' ? ' · ' + acctName(tx.accountId) : ''}${tx.currency && tx.currency !== 'RM' ? ` · ${fmtMoney(tx.amount)} ${tx.currency}` : ''}`;
+        return (
+          <button
+            type="button"
+            onClick={() => { if (tx.virtual) say(L('รายการนี้มาจากบิลเพื่อน แก้ได้ที่หน้าบิลเพื่อน', 'This comes from a group bill — edit it in Group bills')); else setSheet({ tx }); }}
+            className={`w-full flex items-center gap-3 min-h-[60px] py-2 text-left ${last ? '' : 'border-b border-line'}`}
+          >
+            <span className="w-[38px] h-[38px] rounded-full bg-subtle flex items-center justify-center text-base shrink-0" aria-hidden="true">
+              {tx.type === 'transfer' ? '⇄' : tx.type === 'adjust' ? '±' : finCat(tx.categoryId).icon}
+            </span>
+            <span className="flex-1 min-w-0">
+              <span className="block text-[15px] font-semibold text-textPrimary truncate">{title}</span>
+              <span className="block text-xs text-textSecondary truncate">{sub}</span>
+            </span>
+            <span className={`font-mono text-[15px] font-bold tabular ${isIn ? 'text-mint' : isOut ? 'text-textPrimary' : 'text-textSecondary'}`}>
+              {isIn ? '+' : isOut ? '−' : ''}{fmtMoney(Math.abs(tx.amountRM))}
+            </span>
+          </button>
+        );
+      };
+
+      const groupByDay = (list) => {
+        const m = new Map();
+        list.forEach(tx => { const d = tx.date || ''; if (!m.has(d)) m.set(d, []); m.get(d).push(tx); });
+        return Array.from(m.entries());
+      };
+
+      // ---------- หน้า: ภาพรวม ----------
+      const Overview = () => {
+        const cats = Object.entries(summary.byCat).sort((a, b) => b[1] - a[1]).slice(0, 5);
+        const maxCat = cats.length ? cats[0][1] : 0;
+        const recent = allTx.filter(tx => (tx.date || '').startsWith(month)).slice(0, 5);
+        return (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between h-11 px-1">
+              <h2 className="text-[22px] font-bold text-textPrimary">{L('การเงินของฉัน', 'My money')}</h2>
+              <MonthSwitch />
+            </div>
+
+            <Card className="space-y-3">
+              <p className="text-[13px] text-textSecondary">{L('คงเหลือเดือนนี้ (รับ − จ่าย)', 'Left this month (in − out)')}</p>
+              <p className={`font-mono text-[40px] leading-tight font-bold tracking-tight tabular -mt-2 ${summary.net < 0 ? 'text-coral' : 'text-textPrimary'}`}>
+                {summary.net < 0 ? '−' : ''}{fmtMoney(Math.abs(summary.net))} <span className="font-sans text-[15px] font-medium text-textSecondary">RM</span>
+              </p>
+              {(summary.income > 0 || summary.expense > 0) && (
+                <div className="flex h-2 gap-[3px]" aria-hidden="true">
+                  {summary.income > 0 && <div className="bg-accent rounded-full" style={{ flex: summary.income }}></div>}
+                  {summary.expense > 0 && <div className="bg-coral rounded-full" style={{ flex: summary.expense }}></div>}
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-2 border-t border-line pt-3">
+                <div><p className="text-[11px] text-textSecondary">{L('รายรับ', 'Income')}</p><Money v={summary.income} className="text-base text-mint" /></div>
+                <div><p className="text-[11px] text-textSecondary">{L('รายจ่าย', 'Expenses')}</p><Money v={summary.expense} className="text-base text-coral" /></div>
+              </div>
+            </Card>
+
+            <Card className="space-y-2.5">
+              <div className="flex items-baseline justify-between">
+                <p className="text-[13px] text-textSecondary">{L('เงินในบัญชีทั้งหมด', 'Total in accounts')}</p>
+                <button onClick={() => setTab('accounts')} className="text-xs font-semibold text-accent">{L('ดูบัญชี', 'Accounts')}</button>
+              </div>
+              <p className="font-mono text-[28px] leading-tight font-bold tabular">{fmtMoney(totalBalance)} <span className="font-sans text-[13px] font-medium text-textSecondary">RM</span></p>
+              {receivableTotal > 0 && (
+                <p className="text-xs text-textSecondary">{L('เพื่อนยังติดคุณอีก', 'Friends still owe you')} <b className="font-mono text-mint">{fmtMoney(receivableTotal)}</b> {L('(ยังไม่นับในยอดนี้)', '(not included above)')}</p>
+              )}
+              {activeAccounts.length === 0 && loaded && (
+                <button onClick={createStarterAccounts} disabled={busy} className="w-full h-11 rounded-xl bg-accent hover:bg-accent-hover font-bold text-sm transition disabled:opacity-50">
+                  {L('สร้างบัญชีเริ่มต้น (เงินสด, ธนาคาร, TnG)', 'Create starter accounts')}
+                </button>
+              )}
+            </Card>
+
+            {cats.length > 0 && (
+              <Card className="space-y-2.5">
+                <p className="text-sm font-bold text-textPrimary">{L('ใช้เงินไปกับอะไร', 'Where it went')}</p>
+                {cats.map(([id, v]) => (
+                  <div key={id} className="space-y-1">
+                    <div className="flex justify-between text-[13px]">
+                      <span className="text-textPrimary truncate">{catLabel(id)}</span>
+                      <span className="font-mono font-bold tabular">{fmtMoney(v)} <span className="text-textMuted font-normal">{summary.expense ? Math.round(v / summary.expense * 100) : 0}%</span></span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-subtle overflow-hidden" aria-hidden="true">
+                      <div className="h-full rounded-full bg-coral" style={{ width: `${maxCat ? Math.max(2, v / maxCat * 100) : 0}%` }}></div>
+                    </div>
+                  </div>
+                ))}
+              </Card>
+            )}
+
+            <div className="space-y-1.5">
+              <div className="flex justify-between items-center px-1">
+                <p className="text-xs font-semibold text-textSecondary">{L('ล่าสุด', 'Recent')}</p>
+                {recent.length > 0 && <button onClick={() => setTab('list')} className="text-xs font-semibold text-accent">{L('ดูทั้งหมด', 'See all')}</button>}
+              </div>
+              <div className="bg-surface rounded-2xl px-3.5 card-shadow">
+                {recent.length === 0
+                  ? <p className="py-8 text-center text-sm text-textMuted">{loaded ? L('ยังไม่มีรายการเดือนนี้ กด + เพื่อจดรายการแรก', 'No entries this month — tap + to add one') : L('กำลังโหลด...', 'Loading...')}</p>
+                  : recent.map((tx, i) => <TxRow key={tx.id} tx={tx} last={i === recent.length - 1} />)}
+              </div>
+            </div>
+          </div>
+        );
+      };
+
+      // ---------- หน้า: รายการ ----------
+      const ListTab = () => {
+        const list = allTx.filter(tx => (tx.date || '').startsWith(month) && (listFilter === 'all' || tx.type === listFilter || (listFilter === 'transfer' && tx.type === 'adjust')));
+        return (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between h-11 px-1">
+              <h2 className="text-[22px] font-bold text-textPrimary">{L('รายการ', 'Entries')}</h2>
+              <MonthSwitch />
+            </div>
+            <div className="grid grid-cols-4 gap-1 bg-subtle p-1 rounded-xl border border-line">
+              {[['all', L('ทั้งหมด', 'All')], ['expense', L('จ่าย', 'Out')], ['income', L('รับ', 'In')], ['transfer', L('โอน', 'Transfer')]].map(([id, lbl]) => (
+                <button key={id} onClick={() => setListFilter(id)} className={`h-9 rounded-[9px] text-[13px] transition ${listFilter === id ? 'bg-surface text-textPrimary font-semibold card-shadow' : 'text-textSecondary'}`}>{lbl}</button>
+              ))}
+            </div>
+            {list.length === 0 ? (
+              <p className="py-12 text-center text-sm text-textMuted bg-surface rounded-2xl card-shadow">{L('ไม่มีรายการ', 'Nothing here')}</p>
+            ) : groupByDay(list).map(([d, items]) => {
+              const dayOut = r2(items.filter(x => x.type === 'expense').reduce((s, x) => s + x.amountRM, 0));
+              return (
+                <div key={d} className="space-y-1.5">
+                  <div className="flex justify-between px-1 text-xs font-semibold text-textSecondary">
+                    <span>{dayLabel(d)}</span>
+                    {dayOut > 0 && <span className="font-mono">−{fmtMoney(dayOut)}</span>}
+                  </div>
+                  <div className="bg-surface rounded-2xl px-3.5 card-shadow">
+                    {items.map((tx, i) => <TxRow key={tx.id} tx={tx} last={i === items.length - 1} />)}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        );
+      };
+
+      // ---------- หน้า: บัญชี ----------
+      const AccountsTab = () => (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between h-11 px-1">
+            <h2 className="text-[22px] font-bold text-textPrimary">{L('บัญชี', 'Accounts')}</h2>
+            <button onClick={() => setAcctSheet({})} className="h-10 px-4 rounded-full bg-accent hover:bg-accent-hover font-bold text-xs transition">{L('+ เพิ่มบัญชี', '+ Account')}</button>
+          </div>
+          <Card>
+            <p className="text-[13px] text-textSecondary">{L('รวมทุกบัญชี', 'All accounts')}</p>
+            <p className="font-mono text-[32px] leading-tight font-bold tabular">{fmtMoney(totalBalance)} <span className="font-sans text-[13px] font-medium text-textSecondary">RM</span></p>
+          </Card>
+          <div className="bg-surface rounded-2xl px-3.5 card-shadow">
+            {accounts.length === 0 ? (
+              <div className="py-8 text-center space-y-3">
+                <p className="text-sm text-textMuted">{L('ยังไม่มีบัญชี', 'No accounts yet')}</p>
+                <button onClick={createStarterAccounts} disabled={busy} className="h-11 px-4 rounded-xl bg-accent hover:bg-accent-hover font-bold text-sm transition disabled:opacity-50">{L('สร้างบัญชีเริ่มต้น', 'Create starter accounts')}</button>
+              </div>
+            ) : accounts.map((a, i) => {
+              const k = FIN_ACCOUNT_KINDS.find(x => x.id === a.kind) || FIN_ACCOUNT_KINDS[0];
+              const b = balances[a.id] || 0;
+              return (
+                <button key={a.id} onClick={() => setAcctSheet({ acct: a })} className={`w-full flex items-center gap-3 min-h-[60px] py-2 text-left ${i < accounts.length - 1 ? 'border-b border-line' : ''} ${a.archived ? 'opacity-50' : ''}`}>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-[15px] font-semibold text-textPrimary truncate">{a.name}</span>
+                    <span className="block text-xs text-textSecondary">{lang === 'th' ? k.th : k.en}{a.archived ? ` · ${L('ปิดแล้ว', 'Closed')}` : ''}</span>
+                  </span>
+                  <span className={`font-mono text-base font-bold tabular ${b < 0 ? 'text-coral' : 'text-textPrimary'}`}>{b < 0 ? '−' : ''}{fmtMoney(Math.abs(b))}</span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-textMuted px-1">{L('บิลที่หารกับเพื่อนไม่ตัดยอดบัญชีอัตโนมัติ ถ้ายอดไม่ตรงกับแอปธนาคาร แตะบัญชีแล้วกด "ปรับยอดให้ตรง"', 'Group bills don\'t change account balances. If a balance drifts, tap the account and use "Match real balance".')}</p>
+        </div>
+      );
+
+      // ---------- หน้า: รายงาน ----------
+      const ReportTab = () => {
+        const months = Array.from({ length: 6 }, (_, i) => {
+          const [y, m] = month.split('-').map(Number);
+          const d = new Date(y, m - 1 - (5 - i), 1);
+          const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+          return { key, label: d.toLocaleDateString(lang === 'th' ? 'th-TH' : 'en-GB', { month: 'short' }), ...monthSummary(allTx, key) };
+        });
+        const maxV = Math.max(1, ...months.map(x => Math.max(x.income, x.expense)));
+        const exp = Object.entries(summary.byCat).sort((a, b) => b[1] - a[1]);
+        const prev = months[4];
+        const diff = r2(summary.expense - (prev ? prev.expense : 0));
+        return (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between h-11 px-1">
+              <h2 className="text-[22px] font-bold text-textPrimary">{L('รายงาน', 'Report')}</h2>
+              <MonthSwitch />
+            </div>
+            <Card className="space-y-3">
+              <p className="text-sm font-bold text-textPrimary">{L('6 เดือนล่าสุด', 'Last 6 months')}</p>
+              <div className="grid grid-cols-6 gap-2 items-end h-36" role="img" aria-label={L('กราฟรายรับรายจ่าย 6 เดือน', 'Income and expenses, last 6 months')}>
+                {months.map(x => (
+                  <div key={x.key} className="flex flex-col items-center gap-1 h-full justify-end">
+                    <div className="flex items-end gap-[3px] h-full w-full justify-center">
+                      <div className="w-2.5 rounded-t bg-accent" style={{ height: `${x.income / maxV * 100}%` }}></div>
+                      <div className="w-2.5 rounded-t bg-coral" style={{ height: `${x.expense / maxV * 100}%` }}></div>
+                    </div>
+                    <span className={`text-[10px] ${x.key === month ? 'font-bold text-textPrimary' : 'text-textMuted'}`}>{x.label}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="flex gap-4 text-[11px] text-textSecondary">
+                <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-accent" aria-hidden="true"></span>{L('รายรับ', 'Income')}</span>
+                <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-coral" aria-hidden="true"></span>{L('รายจ่าย', 'Expenses')}</span>
+              </div>
+              {prev && prev.expense > 0 && (
+                <p className="text-xs text-textSecondary border-t border-line pt-2.5">
+                  {L('เทียบเดือนก่อน: รายจ่าย', 'Vs last month: spending')} <b className={`font-mono ${diff > 0 ? 'text-coral' : 'text-mint'}`}>{diff > 0 ? '+' : '−'}{fmtMoney(Math.abs(diff))}</b> RM
+                </p>
+              )}
+            </Card>
+            <Card className="space-y-2.5">
+              <p className="text-sm font-bold text-textPrimary">{L('รายจ่ายตามหมวด', 'Spending by category')} · {monthLabel}</p>
+              {exp.length === 0 ? <p className="text-xs text-textMuted py-3 text-center">{L('ไม่มีรายจ่าย', 'No spending')}</p> : exp.map(([id, v]) => (
+                <div key={id} className="flex items-center justify-between text-[13px] py-1 border-b border-line last:border-0">
+                  <span className="text-textPrimary">{catLabel(id)}</span>
+                  <span className="font-mono font-bold tabular">{fmtMoney(v)} <span className="text-textMuted font-normal">{Math.round(v / (summary.expense || 1) * 100)}%</span></span>
+                </div>
+              ))}
+            </Card>
+          </div>
+        );
+      };
+
+      const ctx = { activeAccounts, say, saveTx, deleteTx, saveAccount, lang, L, busy, balances, txns, userDoc };
+
+      const NAV = [
+        { id: 'overview', label: L('ภาพรวม', 'Overview'), icon: <path d="M3 10.5L12 3l9 7.5M5 9.5V21h5v-6h4v6h5V9.5" /> },
+        { id: 'list', label: L('รายการ', 'Entries'), icon: <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /> },
+        { id: 'add' },
+        { id: 'accounts', label: L('บัญชี', 'Accounts'), icon: <><rect x="3" y="6" width="18" height="13" rx="2" /><path d="M3 10h18M7 15h3" /></> },
+        { id: 'report', label: L('รายงาน', 'Report'), icon: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /> },
+      ];
+
+      return (
+        <div className="max-w-xl mx-auto">
+          {tab === 'overview' && <Overview />}
+          {tab === 'list' && <ListTab />}
+          {tab === 'accounts' && <AccountsTab />}
+          {tab === 'report' && <ReportTab />}
+
+          <nav className="fixed left-4 right-4 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[420px] z-40 bg-surface/95 backdrop-blur-xl rounded-full float-shadow border border-line grid grid-cols-5 items-center justify-items-center"
+            style={{ bottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))', height: '64px' }}>
+            {NAV.map(n => n.id === 'add' ? (
+              <button key="add" onClick={() => setSheet({})} aria-label={L('จดรายการ', 'New entry')} className="w-12 h-12 rounded-full bg-accent hover:bg-accent-hover flex items-center justify-center transition active:scale-95">
+                {PLUS_ICON}
+              </button>
+            ) : (
+              <button key={n.id} onClick={() => setTab(n.id)} aria-label={n.label} aria-current={tab === n.id ? 'page' : undefined} className="w-12 h-12 flex items-center justify-center">
+                <span className="w-12 h-12 rounded-full flex items-center justify-center transition" style={tab === n.id ? { background: 'rgb(var(--nav-active-bg))', color: 'rgb(var(--nav-active-fg))' } : { color: 'rgb(var(--text-secondary))' }}>
+                  <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{n.icon}</svg>
+                </span>
+              </button>
+            ))}
+          </nav>
+
+          {sheet && <FinTxSheet initial={sheet.tx} onClose={() => setSheet(null)} ctx={ctx} />}
+          {acctSheet && <FinAcctSheet acct={acctSheet.acct} onClose={() => setAcctSheet(null)} ctx={ctx} />}
+          {toastMsg && (
+            <div role="status" className={`fixed bottom-24 left-5 right-5 sm:left-auto z-[70] bg-surface border px-4 py-3 rounded-2xl float-shadow text-sm ${toastMsg.kind === 'error' ? 'border-coral text-coral' : 'border-line text-textPrimary'}`}>{toastMsg.msg}</div>
+          )}
+        </div>
+      );
+    }
+    // =================== END การเงินของฉัน ===================
+
     function App() {
       const [lang, setLang] = useState(() => localStorage.getItem('kraimaijay_lang') || 'th');
 
@@ -935,6 +1639,9 @@ Rules:
       const [db, setDb] = useState(null);
       const [toast, setToast] = useState(null);
       const [activeTab, setActiveTab] = useState('dashboard');
+      // โหมดแอป: 'finance' = การเงินของฉัน, 'bills' = บิลเพื่อน (จำไว้ในเครื่อง)
+      const [appMode, setAppMode] = useState(() => { try { return localStorage.getItem('kmj_app_mode') || 'bills'; } catch (e) { return 'bills'; } });
+      useEffect(() => { try { localStorage.setItem('kmj_app_mode', appMode); } catch (e) {} }, [appMode]);
       
       const [friends, setFriends] = useState([]);
       const [bills, setBills] = useState([]);
@@ -3121,6 +3828,7 @@ Rules:
         (bill.billType === 'loan' ? `- ${L('ผู้ยืม', 'Borrower')}: ${bill.loanBorrower}` : (bill.items || []).map(i => `- ${i.name} (x${i.qty}): ${i.price} RM`).join('\n'));
 
       const startNewBill = () => {
+        setAppMode('bills');
         setEditingBillId(null);
         setNewBillName('');
         setBillType('delivery');
@@ -3222,8 +3930,8 @@ Rules:
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                {isAdmin && (
+              <div className="flex items-center gap-2 shrink-0" data-header-actions>
+                {isAdmin && appMode === 'bills' && (
                   <button
                     onClick={startNewBill}
                     className="hidden sm:flex bg-accent hover:bg-accent-hover font-bold px-4 h-11 rounded-xl transition text-sm items-center gap-1.5"
@@ -3268,12 +3976,26 @@ Rules:
                 )}
               </div>
             </div>
+            {isAdmin && (
+              <div className="max-w-4xl mx-auto px-4 sm:px-5 pb-2">
+                <div className="max-w-xl mx-auto grid grid-cols-2 gap-1 bg-subtle p-1 rounded-xl border border-line" role="tablist" aria-label={L('โหมด', 'Mode')}>
+                  {[['finance', L('การเงินของฉัน', 'My money')], ['bills', L('บิลเพื่อน', 'Group bills')]].map(([id, lbl]) => (
+                    <button key={id} role="tab" aria-selected={appMode === id} onClick={() => setAppMode(id)} className={`h-9 rounded-[9px] text-[13px] transition ${appMode === id ? 'bg-surface text-textPrimary font-bold card-shadow' : 'text-textSecondary'}`}>{lbl}</button>
+                  ))}
+                </div>
+              </div>
+            )}
           </header>
 
-          <main className={`max-w-4xl mx-auto px-4 sm:px-5 mt-3 ${activeTab === 'new-bill' ? 'pb-4' : 'pb-28'} sm:pb-8`}>
+          <main className={`max-w-4xl mx-auto px-4 sm:px-5 mt-3 ${appMode === 'bills' && activeTab === 'new-bill' ? 'pb-4' : 'pb-28'} ${appMode === 'finance' ? 'sm:pb-28' : 'sm:pb-8'}`}>
+
+            {/* การเงินของฉัน */}
+            {appMode === 'finance' && isAdmin && currentUser && (
+              <FinanceView db={db} appId={appId} uid={currentUser.uid} bills={bills} receivableTotal={totalOwedAmount} lang={lang} L={L} />
+            )}
 
             {/* Tabs — จอใหญ่แสดงแถบด้านบน มือถือใช้ Bottom Nav แทน */}
-            <div className="hidden sm:grid grid-cols-5 bg-subtle p-1 rounded-2xl gap-1 mb-6 border border-line">
+            <div className={`hidden ${appMode === 'bills' ? 'sm:grid' : ''} grid-cols-5 bg-subtle p-1 rounded-2xl gap-1 mb-6 border border-line`}>
               {[
                 { id: 'dashboard', label: t('dashboard') },
                 { id: 'bills', label: `${t('history')} (${bills.length})` },
@@ -3292,7 +4014,7 @@ Rules:
             </div>
 
             {/* --- 1. DASHBOARD --- */}
-            {activeTab === 'dashboard' && (
+            {appMode === 'bills' && activeTab === 'dashboard' && (
               <div className="space-y-4 max-w-xl mx-auto">
                 {/* ยอดรวม + แถบเทียบ ค้างเรา / เราค้าง */}
                 <div className="bg-surface rounded-[20px] p-5 card-shadow space-y-3.5">
@@ -3386,7 +4108,7 @@ Rules:
             )}
 
             {/* --- 2. CREATE / EDIT TRANSACTION --- */}
-            {activeTab === 'new-bill' && (
+            {appMode === 'bills' && activeTab === 'new-bill' && (
               isAdmin ? (
                 <form onSubmit={handleSaveBill} className="max-w-xl mx-auto space-y-4">
                   <div className="flex items-center justify-between h-12">
@@ -4009,7 +4731,7 @@ Rules:
             )}
 
             {/* --- 3. BILL HISTORY --- */}
-            {activeTab === 'bills' && (
+            {appMode === 'bills' && activeTab === 'bills' && (
               <div className="space-y-3 max-w-xl mx-auto">
                 <div className="flex items-center justify-between h-11 px-1">
                   <h2 className="text-[22px] font-bold text-textPrimary">{t('history')} <span className="text-[15px] font-medium text-textSecondary">{bills.length}</span></h2>
@@ -4178,7 +4900,7 @@ Rules:
             )}
 
             {/* --- 4. FRIENDS TAB --- */}
-            {activeTab === 'friends' && (
+            {appMode === 'bills' && activeTab === 'friends' && (
               <div className="space-y-3 max-w-xl mx-auto">
                 <div className="flex items-center justify-between h-11 px-1">
                   <h2 className="text-[22px] font-bold text-textPrimary">{L('เพื่อน', 'Friends')} <span className="text-[15px] font-medium text-textSecondary">{friends.filter(f => !f.isArchived && !f.isSelf).length}</span></h2>
@@ -4301,7 +5023,7 @@ Rules:
             )}
 
             {/* --- 5. ADJUSTMENTS TAB --- */}
-            {activeTab === 'adjustments' && (
+            {appMode === 'bills' && activeTab === 'adjustments' && (
               <div className="space-y-3 max-w-xl mx-auto">
                 <div className="flex items-center h-11 px-1">
                   <h2 className="text-[22px] font-bold text-textPrimary">{L('ประวัติการชำระ', 'Payments')} <span className="text-[15px] font-medium text-textSecondary">{adjustments.length}</span></h2>
@@ -4360,7 +5082,7 @@ Rules:
             )}
 
             {/* --- 6. ANALYTICS & BACKUP TAB --- */}
-            {activeTab === 'analytics' && (() => {
+            {appMode === 'bills' && activeTab === 'analytics' && (() => {
               const shiftMonth = (delta) => {
                 const [y, m] = selectedMonth.split('-').map(Number);
                 const d = new Date(y, m - 1 + delta, 1);
@@ -4522,7 +5244,7 @@ Rules:
           </main>
 
           {/* --- BOTTOM NAV: แคปซูลลอย ไอคอนล้วน (มือถือเท่านั้น) --- */}
-          {activeTab !== 'new-bill' && (
+          {appMode === 'bills' && activeTab !== 'new-bill' && (
           <nav
             className="sm:hidden fixed left-4 right-4 z-40 bg-surface/95 backdrop-blur-xl rounded-full float-shadow border border-line grid grid-cols-5 items-center justify-items-center"
             style={{ bottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))', height: '64px' }}
