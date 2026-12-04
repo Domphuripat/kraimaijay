@@ -1111,6 +1111,89 @@ Rules:
         }
       };
 
+      // ---- รูปใบเสร็จ ----
+      const receiptsCol = () => db.collection('artifacts').doc(appId).collection('public').doc('data').collection('receipts');
+
+      // ย่อรูปให้ไม่เกิน ~150KB แต่ตัวหนังสือบนใบเสร็จยังอ่านออก
+      const compressReceiptImage = (file) => new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          const LIMIT = 200000; // ความยาว data URL ≈ 150KB
+          let maxSide = 1600;
+          let out = '';
+          for (let attempt = 0; attempt < 6; attempt++) {
+            const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            for (const q of [0.72, 0.6, 0.5]) {
+              out = canvas.toDataURL('image/jpeg', q);
+              if (out.length <= LIMIT) break;
+            }
+            if (out.length <= LIMIT) break;
+            maxSide = Math.round(maxSide * 0.8);
+          }
+          URL.revokeObjectURL(url);
+          resolve(out);
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('bad image')); };
+        img.src = url;
+      });
+
+      const handlePhotoFile = async (e) => {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+        try {
+          setPhotoDraft(await compressReceiptImage(file));
+        } catch (err) {
+          showToast(L('เปิดรูปไม่ได้', 'Could not open image'), 'error');
+        }
+      };
+
+      // data URL -> File แบบไม่ต้องรอ (Safari ต้องเรียก share ทันทีในคลิก)
+      const dataUrlToFile = (dataUrl, name) => {
+        const [head, b64] = dataUrl.split(',');
+        const mime = (head.match(/data:([^;]+)/) || [])[1] || 'image/jpeg';
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return new File([bytes], name, { type: mime });
+      };
+
+      const handleSendPhotoToAI = async () => {
+        if (!photoDraft) return;
+        try { navigator.clipboard.writeText(RECEIPT_AI_PROMPT).catch(() => {}); } catch (e) {}
+        const file = dataUrlToFile(photoDraft, 'receipt.jpg');
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          try {
+            await navigator.share({ files: [file], text: RECEIPT_AI_PROMPT });
+            showToast(L('เลือกแอป Claude หรือ Gemini แล้วส่ง · ถ้าคำสั่งไม่ติดไป ให้กดวาง (คัดลอกไว้ให้แล้ว)', 'Pick Claude or Gemini and send · if the prompt is missing, paste it (already copied)'));
+          } catch (err) {
+            if (!(err && err.name === 'AbortError')) showToast(L('แชร์ไม่สำเร็จ', 'Share failed'), 'error');
+          }
+        } else {
+          showToast(L('เครื่องนี้แชร์รูปตรงไม่ได้ — คัดลอกคำสั่งให้แล้ว แนบรูปเองในแอป AI', 'This device can\'t share images — prompt copied, attach the photo in your AI app'), 'error');
+        }
+      };
+
+      const openBillPhoto = async (billId) => {
+        if (!db) return;
+        setPhotoViewer({ loading: true });
+        try {
+          const snap = await receiptsCol().doc(billId).get();
+          const img = snap.exists ? (snap.data() || {}).image : '';
+          setPhotoViewer(img ? { src: img } : { error: true });
+        } catch (err) {
+          setPhotoViewer({ error: true });
+        }
+      };
+
       // Edit Transaction Helper
       const handleStartEditBill = (bill) => {
         setEditingBillId(bill.id);
