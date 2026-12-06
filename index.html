@@ -825,6 +825,25 @@ Rules:
     // แปลงชื่อเป็นรหัสสำหรับค้นหา: ไม่สนตัวพิมพ์ใหญ่/เล็ก และช่องว่าง ("Ali", "ALI", " a li " = เดียวกัน)
     const nameKey = (n) => encodeURIComponent((n || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ''));
 
+    // ---- "ผมเก็บแทน": เพื่อนเป็นคนจ่าย แต่ให้ผมเก็บเงินจากบางคนแทน ----
+    // คนที่ถูกติ๊กจะค้าง "ผม" แทนคนจ่าย และผมค้างคนจ่ายเพิ่มเท่ากับยอดนั้น (bill.collectByMe = { ชื่อ: true })
+    const isCollectedByMe = (bill, key) => {
+      const payer = bill.paidBy || 'Me (Dom)';
+      return !isSelfName(payer) && !!(bill.collectByMe && bill.collectByMe[key]) && !isSelfName(key) &&
+        (key || '').toLowerCase() !== payer.toLowerCase() && (Number(bill.splits?.[key]) || 0) > 0;
+    };
+    const collectedKeys = (bill) => Object.keys(bill.collectByMe || {}).filter(k => isCollectedByMe(bill, k));
+    // ยอดที่ผมต้องจ่ายคนจ่าย = ส่วนของผมเอง + ส่วนของคนที่ผมรับเก็บแทน
+    const myOweOnBill = (bill) => {
+      if (isSelfName(bill.paidBy || 'Me (Dom)')) return 0;
+      const myKey = Object.keys(bill.splits || {}).find(k => isSelfName(k));
+      const mine = myKey ? Number(bill.splits[myKey]) || 0 : 0;
+      return Math.round((mine + collectedKeys(bill).reduce((s, k) => s + (Number(bill.splits[k]) || 0), 0)) * 100) / 100;
+    };
+    const isMyPartPaid = (bill) => Object.keys(bill.paidStatus || {}).some(k => isSelfName(k) && bill.paidStatus[k]);
+    // คนนี้ค้าง "ผม" ในบิลนี้ไหม (ผมจ่ายเอง หรือผมรับเก็บแทน)
+    const owesMeOnBill = (bill, key) => !isSelfName(key) && (isSelfName(bill.paidBy || 'Me (Dom)') || isCollectedByMe(bill, key));
+
     // นับคนที่ยังไม่เคลียร์ในบิล: ไม่นับคนจ่าย; ถ้าเพื่อนเป็นคนจ่าย ส่วนของเราที่ยังไม่จ่ายก็นับด้วย
     const countUnpaid = (bill, friendsList) => {
       const payer = bill.paidBy || 'Me (Dom)';
@@ -834,7 +853,7 @@ Rules:
         const isSelf = fObj?.isSelf || isSelfName(n);
         if (isSelf && isSelfName(payer)) return false;
         return !bill.paidStatus?.[n] && (bill.splits[n] || 0) > 0;
-      }).length;
+      }).length + (collectedKeys(bill).length && !Object.keys(bill.splits || {}).some(k => isSelfName(k)) && !isMyPartPaid(bill) ? 1 : 0);
     };
 
     // ไอคอนประเภทบิล (เส้น outline เข้าชุดกับเมนูล่าง)
@@ -1687,6 +1706,7 @@ Rules:
       const [newBillDate, setNewBillDate] = useState(localDateStr());
       const [billFriends, setBillFriends] = useState([]);
       const [paidBy, setPaidBy] = useState('Me (Dom)');
+      const [collectByMe, setCollectByMe] = useState({}); // ชื่อ -> true : ผมรับเก็บเงินคนนี้แทนคนจ่าย
       const [remainderMode, setRemainderMode] = useState('distribute');
       
       // Ride specific
@@ -1929,6 +1949,7 @@ Rules:
         setNewBillName(bill.name || '');
         setBillType(bill.billType || 'delivery');
         setPaidBy(bill.paidBy || 'Me (Dom)');
+        setCollectByMe({ ...(bill.collectByMe || {}) });
         setRemainderMode(bill.remainderMode || 'distribute');
         setTaxMode(bill.taxMode || 'inclusive');
         setNewBillDate(bill.date || localDateStr());
@@ -2238,12 +2259,18 @@ Rules:
             const payerObj = friends.find(f => f.name.toLowerCase() === billPayer.toLowerCase());
             const realPayerName = payerObj ? payerObj.name : billPayer;
             
-            const myShare = bill.splits?.['Me (Dom)'] || bill.splits?.['ตัวฉันเอง'] || 0;
-            const isMySharePaid = bill.paidStatus?.['Me (Dom)'] || bill.paidStatus?.['ตัวฉันเอง'] || false;
+            const myShare = myOweOnBill(bill); // รวมส่วนที่ผมรับเก็บแทนแล้ว
+            const isMySharePaid = isMyPartPaid(bill);
 
             if (balances[realPayerName] && myShare > 0 && !isMySharePaid) {
               balances[realPayerName].billsOwed -= myShare;
             }
+            // คนที่ผมรับเก็บแทน -> ค้างผม
+            collectedKeys(bill).forEach(k => {
+              const fObj = friends.find(f => f.name.toLowerCase() === k.toLowerCase());
+              const realName = fObj ? fObj.name : k;
+              if (balances[realName] && !bill.paidStatus?.[k]) balances[realName].billsOwed += Number(bill.splits[k]) || 0;
+            });
           }
         });
 
@@ -2292,8 +2319,8 @@ Rules:
         const rows = hist.bills.map(b => {
           const matchedKey = Object.keys(b.splits || {}).find(k => k.toLowerCase() === low) || fName;
           const isFriendPayer = (b.paidBy || '').toLowerCase() === low;
-          const domShare = b.splits?.['Me (Dom)'] || b.splits?.['ตัวฉันเอง'] || 0;
-          const isDomPaid = b.paidStatus?.['Me (Dom)'] || b.paidStatus?.['ตัวฉันเอง'] || false;
+          const domShare = myOweOnBill(b);
+          const isDomPaid = isMyPartPaid(b);
           const share = isFriendPayer ? domShare : (b.splits?.[matchedKey] || 0);
           const pending = isFriendPayer ? (domShare > 0 && !isDomPaid) : !b.paidStatus?.[matchedKey];
           return { b, matchedKey, isFriendPayer, share, pending, fifoNote: fifoSettlementMap[b.id] || '' };
@@ -2323,7 +2350,7 @@ Rules:
           const splits = r.isFriendPayer ? { 'Me (Dom)': r.share } : { [r.matchedKey]: r.share };
           const out = {
             id: b.id, name: b.name || '', date: b.date || '', billType: b.billType || 'delivery',
-            paidBy: r.isFriendPayer ? model.name : (b.paidBy || 'Me (Dom)'),
+            paidBy: r.isFriendPayer ? model.name : (isCollectedByMe(b, r.matchedKey) ? 'Me (Dom)' : (b.paidBy || 'Me (Dom)')),
             taxMode: b.taxMode || 'inclusive', items, splits, peopleCount: people,
             subtotal: Number(b.subtotal) || 0, total: Number(b.total) || 0,
             deliveryFee: Number(b.deliveryFee) || 0, packagingCharge: Number(b.packagingCharge) || 0, discountAmount: Number(b.discountAmount) || 0,
@@ -2383,15 +2410,14 @@ Rules:
 
         // 1) บิลที่เราจ่าย แล้วเพื่อนยังไม่จ่ายส่วนของตัวเอง (เพื่อนค้างเรา)
         const friendUnpaid = bills.filter(b => {
-          if (!isSelfName(b.paidBy || 'Me (Dom)')) return false; // บิลที่คนอื่นจ่าย ไม่เกี่ยวกับยอดระหว่างเรากับเพื่อนคนนี้
           const k = Object.keys(b.splits || {}).find(x => x.toLowerCase() === lowName);
-          return k && (b.splits[k] || 0) > 0 && b.paidStatus?.[k] !== true;
+          if (!k || !owesMeOnBill(b, k)) return false; // บิลที่คนอื่นจ่าย (และผมไม่ได้รับเก็บแทน) ไม่เกี่ยวกับยอดระหว่างเรา
+          return (b.splits[k] || 0) > 0 && b.paidStatus?.[k] !== true;
         });
         // 2) บิลที่เพื่อนคนนี้จ่าย แล้วเรายังไม่จ่ายส่วนของเรา (เราค้างเพื่อน)
         const myUnpaid = bills.filter(b => {
           if ((b.paidBy || '').toLowerCase() !== lowName) return false;
-          const myKey = Object.keys(b.splits || {}).find(x => isSelfName(x));
-          return myKey && (b.splits[myKey] || 0) > 0 && !b.paidStatus?.[myKey];
+          return myOweOnBill(b) > 0 && !isMyPartPaid(b);
         });
         const unpaidBills = [...friendUnpaid, ...myUnpaid];
 
@@ -2417,7 +2443,7 @@ Rules:
             });
 
             myUnpaid.forEach(bill => {
-              const next = { ...(bill.paidStatus || {}) };
+              const next = { ...(bill.paidStatus || {}), 'Me (Dom)': true };
               Object.keys(bill.splits || {}).forEach(k => { if (isSelfName(k)) next[k] = true; });
               batch.update(basePath.collection('bills').doc(bill.id), { paidStatus: next });
               settledBillIds.push(bill.id);
@@ -2473,11 +2499,10 @@ Rules:
 
         const unpaidBills = bills
           .filter(b => {
-            const isDomPayer = isSelfName(b.paidBy || 'Me (Dom)');
             const splitsKeys = Object.keys(b.splits || {});
             const matchedKey = splitsKeys.find(k => k.toLowerCase() === friendName.toLowerCase());
             const isUnpaid = matchedKey && !b.paidStatus?.[matchedKey] && (b.splits[matchedKey] || 0) > 0;
-            return isDomPayer && isUnpaid;
+            return isUnpaid && owesMeOnBill(b, matchedKey);
           })
           .sort((a, b) => {
             const dateA = new Date(a.date || 0).getTime();
@@ -2872,7 +2897,8 @@ Rules:
           Object.entries(bill.paidStatus || {}).forEach(([k, v]) => {
             newPaidStatus[k === oldName ? newName : k] = v;
           });
-          return { ...bill, items: newItems, splits: newSplits, paidStatus: newPaidStatus, paidBy: bill.paidBy === oldName ? newName : bill.paidBy };
+          const newCollect = Object.fromEntries(Object.entries(bill.collectByMe || {}).map(([k, v]) => [k === oldName ? newName : k, v]));
+          return { ...bill, items: newItems, splits: newSplits, paidStatus: newPaidStatus, paidBy: bill.paidBy === oldName ? newName : bill.paidBy, collectByMe: newCollect };
         };
 
         try {
@@ -2882,11 +2908,11 @@ Rules:
             batch.update(friendRef, { name: newName });
 
             bills.forEach(bill => {
-              const touches = Object.keys(bill.splits || {}).includes(oldName) || (bill.items || []).some(i => (i.sharedWith || []).includes(oldName)) || bill.paidBy === oldName;
+              const touches = Object.keys(bill.splits || {}).includes(oldName) || (bill.items || []).some(i => (i.sharedWith || []).includes(oldName)) || bill.paidBy === oldName || !!(bill.collectByMe && bill.collectByMe[oldName]);
               if (touches) {
                 const updated = renameInBill(bill);
                 const billRef = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('bills').doc(bill.id);
-                batch.update(billRef, { items: updated.items, splits: updated.splits, paidStatus: updated.paidStatus, paidBy: updated.paidBy });
+                batch.update(billRef, { items: updated.items, splits: updated.splits, paidStatus: updated.paidStatus, paidBy: updated.paidBy, collectByMe: updated.collectByMe });
               }
             });
 
@@ -3246,6 +3272,8 @@ Rules:
           name: newBillName,
           billType,
           paidBy,
+          // เก็บเฉพาะคนที่ยังอยู่ในบิล และไม่ใช่คนจ่าย/ตัวเรา
+          collectByMe: (billType === 'loan' || isSelfName(paidBy)) ? {} : Object.fromEntries(Object.keys(collectByMe).filter(k => collectByMe[k] && billFriends.some(f => f.toLowerCase() === k.toLowerCase()) && !isSelfName(k) && k.toLowerCase() !== paidBy.toLowerCase()).map(k => [k, true])),
           remainderMode,
           taxMode,
           date: newBillDate,
@@ -3318,17 +3346,16 @@ Rules:
 
             // ⚡ SMART FIFO AUTO-NETOFF: ถ้าเพื่อนจ่าย และ Dom มีส่วนต้องออก ให้วิ่งไปตัดบิลเก่าที่เพื่อนค้างเราทันที
             const isDomPayer = isSelfName(paidBy);
-            const myShareInThisBill = calculated.splits?.['Me (Dom)'] || calculated.splits?.['ตัวฉันเอง'] || 0;
+            const myShareInThisBill = myOweOnBill({ paidBy, splits: calculated.splits, collectByMe: billPayload.collectByMe }); // รวมส่วนที่รับเก็บแทน
 
             if (!isDomPayer && myShareInThisBill > 0) {
               const friendPayerName = paidBy;
               const unpaidBills = bills
                 .filter(b => {
-                  const bDomPayer = isSelfName(b.paidBy || 'Me (Dom)');
                   const splitsKeys = Object.keys(b.splits || {});
                   const matchedKey = splitsKeys.find(k => k.toLowerCase() === friendPayerName.toLowerCase());
                   const isUnpaid = matchedKey && !effectiveStatus(b)[matchedKey] && (b.splits[matchedKey] || 0) > 0;
-                  return b.id !== billDocRef.id && bDomPayer && isUnpaid;
+                  return b.id !== billDocRef.id && isUnpaid && owesMeOnBill(b, matchedKey);
                 })
                 .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0) || (a.createdAt || 0) - (b.createdAt || 0));
 
@@ -3435,11 +3462,20 @@ Rules:
       const handleTogglePaidRaw = async (bill, friendName) => {
         if (!isAdmin || isProcessing) return;
         const splitsKeys = Object.keys(bill.splits || {});
-        const matchedKey = splitsKeys.find(k => k.toLowerCase() === friendName.toLowerCase()) || friendName;
-        const currentPaid = !!bill.paidStatus?.[matchedKey];
+        let matchedKey = splitsKeys.find(k => k.toLowerCase() === friendName.toLowerCase()) || friendName;
+        const payerOfBill = bill.paidBy || 'Me (Dom)';
+        const isMyPartOnFriendBill = isSelfName(friendName) && !isSelfName(payerOfBill);
+        const currentPaid = isMyPartOnFriendBill ? isMyPartPaid(bill) : !!bill.paidStatus?.[matchedKey];
         const newPaidStatus = !currentPaid;
         const updatedStatus = { ...(bill.paidStatus || {}), [matchedKey]: newPaidStatus };
-        const userShare = bill.splits?.[matchedKey] || 0;
+        let userShare = bill.splits?.[matchedKey] || 0;
+        if (isMyPartOnFriendBill) {
+          // ส่วนของผมในบิลที่เพื่อนจ่าย: ตั้งทุกคีย์ของตัวเองพร้อมกัน และยอด = ส่วนผม + ส่วนที่รับเก็บแทน
+          Object.keys(updatedStatus).forEach(k => { if (isSelfName(k)) updatedStatus[k] = newPaidStatus; });
+          updatedStatus['Me (Dom)'] = newPaidStatus;
+          userShare = myOweOnBill(bill);
+          matchedKey = payerOfBill;
+        }
         
         setIsProcessing(true);
         if (db) {
@@ -3833,6 +3869,7 @@ Rules:
         setNewBillName('');
         setBillType('delivery');
         setPaidBy('Me (Dom)');
+        setCollectByMe({});
         setRemainderMode('distribute');
         setTaxMode('inclusive');
         setDeliveryFee(0);
@@ -4171,11 +4208,33 @@ Rules:
                           );
                         })}
                       </div>
-                      {!isSelfName(paidBy) && (
-                        <p className="text-[11px] text-amber mt-1">
-                          {L(`💡 เมื่อบันทึก ระบบจะนำส่วนของคุณในบิลนี้ไปหักล้างบิลเก่าที่ ${paidBy} ค้างคุณอยู่ให้อัตโนมัติ`, `💡 On save, your share of this bill will automatically net off old bills ${paidBy} owes you`)}
-                        </p>
-                      )}
+                      {!isSelfName(paidBy) && (() => {
+                        const others = billFriends.filter(n => !isSelfName(n) && n.toLowerCase() !== paidBy.toLowerCase());
+                        return (
+                          <>
+                            {others.length > 0 && (
+                              <div className="border-t border-line pt-2.5 space-y-1.5">
+                                <p className="text-xs font-bold text-textPrimary">{L(`ให้ผมเก็บเงินแทน ${paidBy}`, `I'll collect for ${paidBy}`)}</p>
+                                <p className="text-[11px] text-textSecondary">{L(`คนที่ติ๊กจะค้างผมแทน และผมจะค้าง ${paidBy} เพิ่มเท่ายอดนั้น`, `Ticked people will owe me instead, and I'll owe ${paidBy} that amount`)}</p>
+                                <div className="flex flex-wrap gap-2">
+                                  {others.map(n => {
+                                    const on = !!collectByMe[n];
+                                    return (
+                                      <button key={n} type="button" aria-pressed={on} onClick={() => setCollectByMe(prev => { const nx = { ...prev }; if (on) delete nx[n]; else nx[n] = true; return nx; })}
+                                        className={`h-9 px-3.5 rounded-full text-[13px] transition ${on ? 'chip-on font-semibold' : 'bg-subtle text-textPrimary border border-line'}`}>
+                                        {on ? '✓ ' : ''}{n}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
+                            <p className="text-[11px] text-amber mt-1">
+                              {L(`💡 เมื่อบันทึก ระบบจะนำยอดที่คุณต้องจ่าย ${paidBy} ไปหักล้างบิลเก่าที่ ${paidBy} ค้างคุณอยู่ให้อัตโนมัติ`, `💡 On save, what you owe ${paidBy} will automatically net off old bills ${paidBy} owes you`)}
+                            </p>
+                          </>
+                        );
+                      })()}
                     </div>
                   )}
 
@@ -4829,7 +4888,7 @@ Rules:
                                         <div key={fName} className={`flex items-center gap-2 min-h-[48px] ${i < arr.length - 1 ? 'border-b border-line' : ''}`}>
                                           <button type="button" onClick={() => setActiveBreakdown({ bill, selectedFriend: fName })} className="flex-1 min-w-0 text-left">
                                             <span className="block text-sm font-semibold text-textPrimary truncate">{fName}</span>
-                                            <span className="block text-[11px] text-accent">{t('seeItems')}</span>
+                                            <span className="block text-[11px] text-accent">{t('seeItems')}{isCollectedByMe(bill, fName) ? <span className="text-amber"> · {L('ค้างผม (เก็บแทน)', 'owes me (collecting)')}</span> : null}</span>
                                           </button>
                                           <span className="font-mono text-sm font-bold tabular">{bill.splits[fName]?.toFixed(2)}</span>
                                           {isPayerOfThisBill ? (
@@ -4850,6 +4909,25 @@ Rules:
                                         </div>
                                       );
                                     })}
+                                    {collectedKeys(bill).length > 0 && (() => {
+                                      const myPaid = isMyPartPaid(bill);
+                                      return (
+                                        <div className="flex items-center gap-2 min-h-[48px] border-t border-line">
+                                          <span className="flex-1 min-w-0">
+                                            <span className="block text-sm font-semibold text-textPrimary truncate">{L(`ผมต้องจ่าย ${payer}`, `I owe ${payer}`)}</span>
+                                            <span className="block text-[11px] text-textSecondary truncate">{L('ส่วนผม + ส่วนที่เก็บแทน', 'My share + collected')}: {collectedKeys(bill).join(', ')}</span>
+                                          </span>
+                                          <span className="font-mono text-sm font-bold tabular">{myOweOnBill(bill).toFixed(2)}</span>
+                                          {isAdmin ? (
+                                            <button disabled={isProcessing} onClick={() => handleTogglePaid(bill, 'Me (Dom)')} className={`text-xs font-semibold px-3 h-8 rounded-full transition disabled:opacity-50 ${myPaid ? 'bg-mint-subtle text-mint' : 'bg-coral-subtle text-coral'}`}>
+                                              {myPaid ? t('paid') : t('pending')}
+                                            </button>
+                                          ) : (
+                                            <span className={`text-xs font-semibold px-3 h-8 rounded-full flex items-center ${myPaid ? 'bg-mint-subtle text-mint' : 'bg-coral-subtle text-coral'}`}>{myPaid ? t('paid') : t('pending')}</span>
+                                          )}
+                                        </div>
+                                      );
+                                    })()}
                                   </div>
 
                                   <div className="flex flex-wrap gap-2">
