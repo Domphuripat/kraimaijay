@@ -103,6 +103,7 @@
       --text-primary: 28 27 24;   /* #1C1B18 */
       --text-secondary: 79 77 70; /* #4F4D46 */
       --text-muted: 100 98 92;   /* #64625C */
+      --hero-bg: 28 27 24; --hero-fg: 246 245 241; --hero-muted: 185 183 174; --hero-chip: 45 44 40; --hero-pos: 198 244 50; --hero-neg: 255 155 122;
       --nav-active-bg: 28 27 24;
       --nav-active-fg: 198 244 50;
       --shadow: 60 50 30;
@@ -131,6 +132,7 @@
       --text-primary: 236 237 239;
       --text-secondary: 154 160 168;
       --text-muted: 138 144 152;
+      --hero-bg: 34 38 44; --hero-fg: 236 237 239; --hero-muted: 154 160 168; --hero-chip: 23 25 29; --hero-pos: 198 244 50; --hero-neg: 255 155 122;
       --nav-active-bg: 198 244 50;
       --nav-active-fg: 14 15 17;
       --shadow: 0 0 0;
@@ -936,6 +938,41 @@ Rules:
       { id: 'credit', th: 'บัตรเครดิต', en: 'Credit card' },
     ];
     const FIN_CURRENCIES = ['RM', 'THB', 'LAK', 'SGD', 'USD'];
+    // ไอคอนเส้น (แทนอีโมจิ) ของหมวด/ชนิดรายการ
+    const FIN_ICON_PATHS = {
+      food: 'M7 3v18M5 3v5a2 2 0 0 0 4 0V3M17 21V3c-2 1.5-3 4-3 8h3',
+      drink: 'M5 8h12v5a6 6 0 0 1-12 0V8zM17 9h1.5a2.5 2.5 0 0 1 0 5H17M8 2v3M12 2v3',
+      transport: 'M5 16l1.5-5.5A2 2 0 0 1 8.4 9h7.2a2 2 0 0 1 1.9 1.5L19 16M4 16h16v3H4zM7 19v1M17 19v1',
+      groceries: 'M3 4h2l2.4 11h11L21 7H6.2M9 20h.01M18 20h.01',
+      shopping: 'M5 8h14l-1 12H6L5 8zM9 8V6a3 3 0 0 1 6 0v2',
+      bills: 'M13 2L4 14h7l-1 8 9-12h-7l1-8z',
+      home: 'M3 10.5L12 3l9 7.5M5 9.5V21h14V9.5',
+      health: 'M3 12h4l2-4 4 8 2-4h6',
+      fun: 'M6 11h4M8 9v4M15 12h.01M18 10h.01M6 6h12a4 4 0 0 1 4 4v3a4 4 0 0 1-7 2.6L14 15h-4l-1 .6A4 4 0 0 1 2 13v-3a4 4 0 0 1 4-4z',
+      travel: 'M10.5 13.5L3 11l18-7-7 18-2.5-7.5z',
+      study: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2V5zM4 19a2 2 0 0 1 2-2h13',
+      gift: 'M3 8h18v4H3zM5 12v9h14v-9M12 8v13M12 8c-2-4-6-4-6-1s6 1 6 1zM12 8c2-4 6-4 6-1s-6 1-6 1z',
+      other: 'M5 12h.01M12 12h.01M19 12h.01',
+      salary: 'M3 8h18v11H3zM9 8V5h6v3M3 13h18',
+      family: 'M3 10.5L12 3l9 7.5M5 9.5V21h14V9.5M12 17s-3-1.8-3-3.7a1.6 1.6 0 0 1 3-.8 1.6 1.6 0 0 1 3 .8c0 1.9-3 3.7-3 3.7z',
+      side: 'M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.4 2.4-2.6-.6-.6-2.6z',
+      bonus: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z',
+      refund: 'M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3',
+      gift_in: 'M3 8h18v4H3zM5 12v9h14v-9M12 8v13M12 8c-2-4-6-4-6-1s6 1 6 1zM12 8c2-4 6-4 6-1s-6 1-6 1z',
+      other_in: 'M5 12h.01M12 12h.01M19 12h.01',
+      transfer: 'M7 7h13l-3-3M17 17H4l3 3',
+      adjust: 'M4 8h6M7 5v6M14 17h6',
+      lend: 'M7 17L17 7M9 7h8v8',
+      repay: 'M17 7L7 17M15 17H7V9',
+      split: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM17 11.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM3 20a6 6 0 0 1 12 0M14 20a4.5 4.5 0 0 1 7-3.7',
+      wallet: 'M3 7a2 2 0 0 1 2-2h13v4M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2zM16 14.5h.01',
+      paste: 'M8 3h8v4H8zM16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2',
+    };
+    const FinIcon = ({ name, size = 20 }) => (
+      <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={FIN_ICON_PATHS[name] || FIN_ICON_PATHS.other} /></svg>
+    );
+    const txIconName = (tx) => ['transfer', 'adjust', 'lend', 'repay'].includes(tx.type) ? tx.type : (FIN_ICON_PATHS[tx.categoryId] ? tx.categoryId : 'other');
+
     const finCat = (id) => FIN_EXPENSE_CATS.find(c => c.id === id) || FIN_INCOME_CATS.find(c => c.id === id) || { id, th: id || '-', en: id || '-', icon: '•' };
     const fmtMoney = (n) => (Math.round((Number(n) || 0) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -1036,7 +1073,17 @@ Rules:
         const [toAccountId, setToAccountId] = useState(initial?.toAccountId || (activeAccounts[1]?.id || ''));
         const [date, setDate] = useState(initial?.date || localDateStr());
         const [note, setNote] = useState(initial?.note || '');
+        const [showCur, setShowCur] = useState(!!(initial?.currency && initial.currency !== 'RM'));
         const cats = type === 'income' ? FIN_INCOME_CATS : FIN_EXPENSE_CATS;
+        const press = (k) => setAmount(prev => {
+          let a = String(prev || '').replace(/,/g, '');
+          if (k === 'del') return a.slice(0, -1);
+          if (k === '.') return a.includes('.') ? a : (a || '0') + '.';
+          const dec = a.split('.')[1];
+          if (dec !== undefined && dec.length >= 2) return a;
+          if (a === '0') a = '';
+          return (a + k).slice(0, 9);
+        });
         const effRate = currency === 'RM' ? 1 : (parseFloat(rate) || parseFloat(savedRates[currency]) || 0);
         const amt = parseFloat(String(amount).replace(/,/g, '')) || 0;
         const amountRM = r2(amt * effRate);
@@ -1092,38 +1139,34 @@ Rules:
                   ))}
                 </div>
 
-                <label className="block">
-                  <span className="sr-only">{L('จำนวนเงิน', 'Amount')}</span>
-                  <div className="flex items-baseline gap-2 border-b-2 border-line focus-within:border-accent pb-1">
-                    <input
-                      type="text" inputMode="decimal" autoFocus={!editing}
-                      value={amount} onChange={e => setAmount(e.target.value.replace(/[^0-9.,]/g, ''))}
-                      placeholder="0.00"
-                      className={`flex-1 min-w-0 bg-transparent font-mono text-[40px] font-bold tabular outline-none ${type === 'income' ? 'text-mint' : 'text-textPrimary'}`}
-                    />
-                    <span className="text-base font-semibold text-textSecondary">{currency}</span>
-                  </div>
-                </label>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {FIN_CURRENCIES.map(c => (
-                    <button key={c} type="button" onClick={() => setCurrency(c)} className={`h-8 px-3 rounded-full text-xs transition ${currency === c ? 'chip-on font-semibold' : 'bg-subtle text-textSecondary border border-line'}`}>{c}</button>
-                  ))}
+                <div className="flex flex-col items-center gap-1 py-1">
+                  <div role="status" aria-label={L('จำนวนเงิน', 'Amount')} className={`font-mono text-[44px] leading-tight font-bold tabular ${amount ? (type === 'income' ? 'text-mint' : 'text-textPrimary') : 'text-textMuted'}`}>{amount || '0'}</div>
+                  <button type="button" onClick={() => setShowCur(v => !v)} aria-expanded={showCur} className="h-8 px-3 rounded-full text-xs font-semibold text-textSecondary bg-subtle border border-line">
+                    {currency}{currency !== 'RM' && effRate ? ` ≈ ${fmtMoney(amountRM)} RM` : ''} · {L('เปลี่ยนสกุล', 'Currency')}
+                  </button>
                 </div>
-                {currency !== 'RM' && (
-                  <div className="flex items-center gap-2 text-sm bg-subtle rounded-xl px-3 py-2">
-                    <span className="text-textSecondary shrink-0">1 {currency} =</span>
-                    <input type="text" inputMode="decimal" value={rate} onChange={e => setRate(e.target.value.replace(/[^0-9.]/g, ''))} placeholder={savedRates[currency] ? String(savedRates[currency]) : L('อัตรา', 'rate')} aria-label={L('อัตราแลกเปลี่ยน', 'Exchange rate')} className="w-24 bg-surface border border-line rounded-lg px-2 h-9 font-mono text-textPrimary outline-none focus:border-accent" />
-                    <span className="text-textSecondary">RM</span>
-                    <span className="ml-auto font-mono font-bold">{effRate ? `≈ ${fmtMoney(amountRM)} RM` : ''}</span>
+                {showCur && (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap justify-center gap-1.5">
+                      {FIN_CURRENCIES.map(c => (
+                        <button key={c} type="button" onClick={() => setCurrency(c)} className={`h-9 px-3 rounded-full text-xs transition ${currency === c ? 'chip-on font-semibold' : 'bg-subtle text-textSecondary border border-line'}`}>{c}</button>
+                      ))}
+                    </div>
+                    {currency !== 'RM' && (
+                      <div className="flex items-center gap-2 text-sm bg-subtle rounded-xl px-3 py-2">
+                        <span className="text-textSecondary shrink-0">1 {currency} =</span>
+                        <input type="text" inputMode="decimal" value={rate} onChange={e => setRate(e.target.value.replace(/[^0-9.]/g, ''))} placeholder={savedRates[currency] ? String(savedRates[currency]) : L('อัตรา', 'rate')} aria-label={L('อัตราแลกเปลี่ยน', 'Exchange rate')} className="w-24 bg-surface border border-line rounded-lg px-2 h-9 font-mono text-textPrimary outline-none focus:border-accent" />
+                        <span className="text-textSecondary">RM</span>
+                      </div>
+                    )}
                   </div>
                 )}
 
                 {type !== 'transfer' && (
-                  <div className="grid grid-cols-4 gap-1.5">
+                  <div className="flex gap-1.5 overflow-x-auto -mx-5 px-5 pb-1" style={{ scrollbarWidth: 'none' }}>
                     {cats.map(c => (
-                      <button key={c.id} type="button" onClick={() => setCategoryId(c.id)} className={`h-16 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] transition ${categoryId === c.id ? 'chip-on font-semibold' : 'bg-subtle text-textPrimary'}`}>
-                        <span className="text-lg leading-none" aria-hidden="true">{c.icon}</span>
+                      <button key={c.id} type="button" onClick={() => setCategoryId(c.id)} aria-pressed={categoryId === c.id} className={`shrink-0 w-[68px] h-[60px] rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] transition ${categoryId === c.id ? 'chip-on font-semibold' : 'bg-subtle text-textPrimary'}`}>
+                        <FinIcon name={c.id} />
                         <span className="truncate max-w-full px-1">{lang === 'th' ? c.th : c.en}</span>
                       </button>
                     ))}
@@ -1141,13 +1184,21 @@ Rules:
                     <input type="text" value={note} onChange={e => setNote(e.target.value)} placeholder={L('เช่น ข้าวมันไก่', 'e.g. lunch')} className="mt-1 w-full h-11 bg-subtle border border-line rounded-xl px-3 text-sm text-textPrimary outline-none focus:border-accent" />
                   </label>
                 </div>
+
+                <div className="grid grid-cols-3 gap-1.5 pt-1">
+                  {['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'].map(k => (
+                    <button key={k} type="button" onClick={() => press(k)} aria-label={k === 'del' ? L('ลบ', 'Delete digit') : k === '.' ? L('จุด', 'Decimal point') : k} className="h-12 rounded-xl bg-subtle hover:bg-line active:scale-95 transition font-mono text-xl font-bold text-textPrimary flex items-center justify-center">
+                      {k === 'del' ? <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 5H9l-6 7 6 7h12V5zM12 9l6 6M18 9l-6 6" /></svg> : k}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div className="px-5 pt-3 border-t border-line flex gap-2" style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))' }}>
                 {editing && (
                   <button type="button" onClick={async () => { if (await deleteTx(initial.id)) onClose(); }} className="h-12 px-4 rounded-xl text-sm font-semibold text-coral hover:bg-coral-subtle transition">{L('ลบ', 'Delete')}</button>
                 )}
                 <button type="button" onClick={submit} disabled={busy} className="flex-1 h-12 rounded-xl bg-accent hover:bg-accent-hover font-bold text-sm transition disabled:opacity-50">
-                  {busy ? L('กำลังบันทึก...', 'Saving...') : L('บันทึก', 'Save')}{currency !== 'RM' && amountRM > 0 ? ` · ${fmtMoney(amountRM)} RM` : ''}
+                  {busy ? L('กำลังบันทึก...', 'Saving...') : L('บันทึก', 'Save')}{amountRM > 0 ? ` · ${fmtMoney(amountRM)} RM` : ''}
                 </button>
               </div>
             </div>
@@ -1234,8 +1285,9 @@ Rules:
 
 
 
-    function FinanceView({ db, appId, uid, bills, adjustments = [], friends = [], receivableTotal, payableTotal = 0, lang, L }) {
-      const [tab, setTab] = useState(() => { try { return localStorage.getItem('kmj_fin_tab') || 'overview'; } catch (e) { return 'overview'; } });
+    function FinanceView({ db, appId, uid, bills, adjustments = [], friends = [], receivableTotal, payableTotal = 0, debtors = [], view, onNavigate, addSignal, onStartBill, lang, L }) {
+      const tab = view; // ควบคุมจาก App: 'home' | 'money' | 'accounts' | 'report' | null (ซ่อนหน้า แต่ยังเปิดฟอร์มได้)
+      const setTab = (v) => onNavigate && onNavigate(v);
       const [accounts, setAccounts] = useState([]);
       const [txns, setTxns] = useState([]);
       const [loaded, setLoaded] = useState(false);
@@ -1248,7 +1300,8 @@ Rules:
       const [finSettings, setFinSettings] = useState(null); // { groupAccountId, groupSince }
 
       const say = (msg, kind = 'ok') => { setToastMsg({ msg, kind }); setTimeout(() => setToastMsg(null), 2600); };
-      useEffect(() => { try { localStorage.setItem('kmj_fin_tab', tab); } catch (e) {} }, [tab]);
+      // ปุ่ม + ของแอป ส่งสัญญาณมาให้เปิดฟอร์ม
+      useEffect(() => { if (addSignal && addSignal.n) setSheet({ tx: { type: addSignal.type || 'expense', categoryId: addSignal.categoryId } }); }, [addSignal && addSignal.n]);
 
       const userDoc = useMemo(() => (db && uid ? db.collection('artifacts').doc(appId).collection('users').doc(uid) : null), [db, appId, uid]);
 
@@ -1295,7 +1348,7 @@ Rules:
       const totalBalance = r2(activeAccounts.reduce((s, a) => s + (balances[a.id] || 0), 0));
       const summary = useMemo(() => monthSummary(allTx, month), [allTx, month]);
       const acctName = (id) => (accounts.find(a => a.id === id) || {}).name || '—';
-      const catLabel = (id) => { const c = finCat(id); return `${c.icon} ${lang === 'th' ? c.th : c.en}`; };
+      const catLabel = (id) => { const c = finCat(id); return lang === 'th' ? c.th : c.en; };
 
       const monthLabel = (() => {
         const [y, m] = month.split('-').map(Number);
@@ -1403,7 +1456,7 @@ Rules:
             className={`w-full flex items-center gap-3 min-h-[60px] py-2 text-left ${last ? '' : 'border-b border-line'}`}
           >
             <span className="w-[38px] h-[38px] rounded-full bg-subtle flex items-center justify-center text-base shrink-0" aria-hidden="true">
-              {tx.type === 'transfer' ? '⇄' : tx.type === 'adjust' ? '±' : tx.type === 'lend' ? '↗' : tx.type === 'repay' ? '↙' : finCat(tx.categoryId).icon}
+              <FinIcon name={txIconName(tx)} size={18} />
             </span>
             <span className="flex-1 min-w-0">
               <span className="block text-[15px] font-semibold text-textPrimary truncate">{title}</span>
@@ -1424,78 +1477,100 @@ Rules:
 
       // ---------- หน้า: ภาพรวม ----------
       const Overview = () => {
-        const cats = Object.entries(summary.byCat).sort((a, b) => b[1] - a[1]).slice(0, 5);
-        const maxCat = cats.length ? cats[0][1] : 0;
-        const recent = allTx.filter(tx => (tx.date || '').startsWith(month)).slice(0, 5);
+        const recent = allTx.slice(0, 5);
+        const hero = { background: 'rgb(var(--hero-bg))', color: 'rgb(var(--hero-fg))' };
+        const muted = { color: 'rgb(var(--hero-muted))' };
+        const chip = { background: 'rgb(var(--hero-chip))' };
+        const quick = [
+          { id: 'food', label: L('อาหาร', 'Food'), go: () => setSheet({ tx: { type: 'expense', categoryId: 'food' } }) },
+          { id: 'transport', label: L('เดินทาง', 'Transport'), go: () => setSheet({ tx: { type: 'expense', categoryId: 'transport' } }) },
+          { id: 'groceries', label: L('ของใช้', 'Groceries'), go: () => setSheet({ tx: { type: 'expense', categoryId: 'groceries' } }) },
+          { id: 'split', label: L('หารเพื่อน', 'Split'), go: () => onStartBill && onStartBill('split'), on: true },
+        ];
+        const daysLeft = (() => { const [y, m] = month.split('-').map(Number); const last = new Date(y, m, 0).getDate(); const today = new Date(); return (today.getFullYear() === y && today.getMonth() + 1 === m) ? last - today.getDate() + 1 : 0; })();
         return (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between h-11 px-1">
-              <h2 className="text-[22px] font-bold text-textPrimary">{L('การเงินของฉัน', 'My money')}</h2>
-              <MonthSwitch />
-            </div>
-
-            <Card className="space-y-3">
-              <p className="text-[13px] text-textSecondary">{L('คงเหลือเดือนนี้ (รับ − จ่าย)', 'Left this month (in − out)')}</p>
-              <p className={`font-mono text-[40px] leading-tight font-bold tracking-tight tabular -mt-2 ${summary.net < 0 ? 'text-coral' : 'text-textPrimary'}`}>
-                {summary.net < 0 ? '−' : ''}{fmtMoney(Math.abs(summary.net))} <span className="font-sans text-[15px] font-medium text-textSecondary">RM</span>
-              </p>
-              {(summary.income > 0 || summary.expense > 0) && (
-                <div className="flex h-2 gap-[3px]" aria-hidden="true">
-                  {summary.income > 0 && <div className="bg-accent rounded-full" style={{ flex: summary.income }}></div>}
-                  {summary.expense > 0 && <div className="bg-coral rounded-full" style={{ flex: summary.expense }}></div>}
-                </div>
-              )}
-              <div className="grid grid-cols-2 gap-2 border-t border-line pt-3">
-                <div><p className="text-[11px] text-textSecondary">{L('รายรับ', 'Income')}</p><Money v={summary.income} className="text-base text-mint" /></div>
-                <div><p className="text-[11px] text-textSecondary">{L('รายจ่าย', 'Expenses')}</p><Money v={summary.expense} className="text-base text-coral" /></div>
+          <div className="space-y-3.5">
+            <div className="rounded-3xl p-[18px] space-y-3" style={hero}>
+              <div className="flex items-center justify-between">
+                <span className="text-[13px]" style={muted}>{L('เงินในบัญชีทั้งหมด', 'Money in accounts')}</span>
+                <button onClick={() => setTab('accounts')} className="text-xs font-semibold h-8 px-3 rounded-full" style={chip}>{L('ดูบัญชี', 'Accounts')}</button>
               </div>
-            </Card>
-
-            <Card className="space-y-2.5">
-              <div className="flex items-baseline justify-between">
-                <p className="text-[13px] text-textSecondary">{L('เงินในบัญชีทั้งหมด', 'Total in accounts')}</p>
-                <button onClick={() => setTab('accounts')} className="text-xs font-semibold text-accent">{L('ดูบัญชี', 'Accounts')}</button>
+              <p className="font-mono text-[38px] leading-none font-bold tabular -mt-1">{totalBalance < 0 ? '−' : ''}{fmtMoney(Math.abs(totalBalance))} <span className="font-sans text-sm font-medium" style={muted}>RM</span></p>
+              <div className="grid grid-cols-2 gap-2">
+                <button onClick={() => setTab('friends')} className="rounded-2xl px-3 py-2.5 text-left" style={chip}>
+                  <span className="block text-[11px]" style={muted}>{L('เพื่อนค้างฉัน', 'Friends owe me')}</span>
+                  <span className="font-mono text-[17px] font-bold" style={{ color: 'rgb(var(--hero-pos))' }}>{fmtMoney(receivableTotal)}</span>
+                </button>
+                <button onClick={() => setTab('friends')} className="rounded-2xl px-3 py-2.5 text-left" style={chip}>
+                  <span className="block text-[11px]" style={muted}>{L('ฉันค้างเพื่อน', 'I owe friends')}</span>
+                  <span className="font-mono text-[17px] font-bold" style={{ color: 'rgb(var(--hero-neg))' }}>{fmtMoney(payableTotal)}</span>
+                </button>
               </div>
-              <p className="font-mono text-[28px] leading-tight font-bold tabular">{fmtMoney(totalBalance)} <span className="font-sans text-[13px] font-medium text-textSecondary">RM</span></p>
-              {(receivableTotal > 0 || payableTotal > 0) && (
-                <div className="text-xs text-textSecondary space-y-0.5">
-                  {receivableTotal > 0 && <p>{L('เพื่อนยังค้างคุณ', 'Friends owe you')} <b className="font-mono text-mint">{fmtMoney(receivableTotal)}</b></p>}
-                  {payableTotal > 0 && <p>{L('คุณยังค้างเพื่อน', 'You owe friends')} <b className="font-mono text-coral">{fmtMoney(payableTotal)}</b></p>}
-                </div>
-              )}
-              {finSettings && !finSettings.groupAccountId && activeAccounts.length > 0 && <GroupLinkPicker compact />}
               {activeAccounts.length === 0 && loaded && (
-                <button onClick={createStarterAccounts} disabled={busy} className="w-full h-11 rounded-xl bg-accent hover:bg-accent-hover font-bold text-sm transition disabled:opacity-50">
+                <button onClick={createStarterAccounts} disabled={busy} className="w-full h-11 rounded-xl bg-accent hover:bg-accent-hover font-bold text-sm text-[#1C1B18] transition disabled:opacity-50">
                   {L('สร้างบัญชีเริ่มต้น (เงินสด, ธนาคาร, TnG)', 'Create starter accounts')}
                 </button>
               )}
+            </div>
+
+            {finSettings && !finSettings.groupAccountId && activeAccounts.length > 0 && <Card><GroupLinkPicker compact /></Card>}
+
+            <Card className="space-y-2.5">
+              <div className="flex justify-between items-center">
+                <span className="text-sm font-bold text-textPrimary">{L('ใช้ไป', 'Spent')}</span>
+                <MonthSwitch />
+              </div>
+              <p className="font-mono text-[28px] leading-none font-bold tabular">{fmtMoney(summary.expense)} <span className="font-sans text-[13px] font-medium text-textSecondary">/ {L('รับ', 'in')} {fmtMoney(summary.income)}</span></p>
+              <div className="h-2.5 rounded-full bg-subtle overflow-hidden" aria-hidden="true">
+                <div className="h-full rounded-full" style={{ width: `${summary.income > 0 ? Math.min(100, summary.expense / summary.income * 100) : (summary.expense > 0 ? 100 : 0)}%`, background: summary.expense > summary.income && summary.income > 0 ? 'rgb(var(--coral))' : 'rgb(var(--text-primary))' }}></div>
+              </div>
+              <p className="text-xs text-textSecondary">
+                {summary.income > 0
+                  ? <>{L('เหลือ', 'Left')} <b className={`font-mono ${summary.net < 0 ? 'text-coral' : 'text-mint'}`}>{summary.net < 0 ? '−' : ''}{fmtMoney(Math.abs(summary.net))}</b>{daysLeft > 0 && summary.net > 0 ? <> · {L('ใช้ได้วันละ', 'about')} <b className="font-mono">{fmtMoney(summary.net / daysLeft)}</b>{L('', '/day')}</> : null}</>
+                  : L('จดรายรับ (เช่น เงินเดือน) เพื่อดูว่าเหลือใช้เท่าไหร่', 'Add income (e.g. salary) to see what\'s left')}
+              </p>
             </Card>
 
-            {cats.length > 0 && (
-              <Card className="space-y-2.5">
-                <p className="text-sm font-bold text-textPrimary">{L('ใช้เงินไปกับอะไร', 'Where it went')}</p>
-                {cats.map(([id, v]) => (
-                  <div key={id} className="space-y-1">
-                    <div className="flex justify-between text-[13px]">
-                      <span className="text-textPrimary truncate">{catLabel(id)}</span>
-                      <span className="font-mono font-bold tabular">{fmtMoney(v)} <span className="text-textMuted font-normal">{summary.expense ? Math.round(v / summary.expense * 100) : 0}%</span></span>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-subtle overflow-hidden" aria-hidden="true">
-                      <div className="h-full rounded-full bg-coral" style={{ width: `${maxCat ? Math.max(2, v / maxCat * 100) : 0}%` }}></div>
-                    </div>
-                  </div>
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-textSecondary px-1">{L('จดเร็ว แตะเดียว', 'Quick add')}</p>
+              <div className="grid grid-cols-4 gap-2">
+                {quick.map(q => (
+                  <button key={q.id} onClick={q.go} className={`h-[72px] rounded-2xl flex flex-col items-center justify-center gap-1 text-xs transition active:scale-95 ${q.on ? 'bg-accent hover:bg-accent-hover font-semibold text-[#1C1B18]' : 'bg-surface card-shadow text-textPrimary'}`}>
+                    <FinIcon name={q.id} size={22} />{q.label}
+                  </button>
                 ))}
-              </Card>
+              </div>
+            </div>
+
+            {debtors.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex justify-between items-center px-1">
+                  <p className="text-xs font-semibold text-textSecondary">{L('รอเงินคืน', 'Waiting to be paid')}</p>
+                  <button onClick={() => setTab('friends')} className="text-xs font-semibold text-mint h-8">{L('ดูเพื่อนทั้งหมด', 'All friends')}</button>
+                </div>
+                <div className="bg-surface rounded-2xl px-3.5 card-shadow">
+                  {debtors.slice(0, 3).map((d, i, arr) => (
+                    <button key={d.name} onClick={() => setTab('friends')} className={`w-full flex items-center gap-3 min-h-[60px] py-2 text-left ${i < arr.length - 1 ? 'border-b border-line' : ''}`}>
+                      <span className="w-[38px] h-[38px] rounded-full bg-subtle flex items-center justify-center font-bold text-sm text-textPrimary shrink-0">{(d.name || '?').trim().charAt(0).toUpperCase()}</span>
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-[15px] font-semibold text-textPrimary truncate">{d.name}</span>
+                        {d.note && <span className="block text-xs text-textSecondary truncate">{d.note}</span>}
+                      </span>
+                      <span className="font-mono text-[15px] font-bold tabular text-mint">{fmtMoney(d.amount)}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
             )}
 
             <div className="space-y-1.5">
               <div className="flex justify-between items-center px-1">
                 <p className="text-xs font-semibold text-textSecondary">{L('ล่าสุด', 'Recent')}</p>
-                {recent.length > 0 && <button onClick={() => setTab('list')} className="text-xs font-semibold text-accent">{L('ดูทั้งหมด', 'See all')}</button>}
+                {recent.length > 0 && <button onClick={() => setTab('money')} className="text-xs font-semibold text-mint h-8">{L('ดูทั้งหมด', 'See all')}</button>}
               </div>
               <div className="bg-surface rounded-2xl px-3.5 card-shadow">
                 {recent.length === 0
-                  ? <p className="py-8 text-center text-sm text-textMuted">{loaded ? L('ยังไม่มีรายการเดือนนี้ กด + เพื่อจดรายการแรก', 'No entries this month — tap + to add one') : L('กำลังโหลด...', 'Loading...')}</p>
+                  ? <p className="py-8 text-center text-sm text-textMuted">{loaded ? L('ยังไม่มีรายการ กด + เพื่อจดรายการแรก', 'Nothing yet — tap + to add one') : L('กำลังโหลด...', 'Loading...')}</p>
                   : recent.map((tx, i) => <TxRow key={tx.id} tx={tx} last={i === recent.length - 1} />)}
               </div>
             </div>
@@ -1585,6 +1660,14 @@ Rules:
             })}
           </div>
           {activeAccounts.length > 0 && <Card><GroupLinkPicker /></Card>}
+          <div className="bg-surface rounded-2xl px-3.5 card-shadow">
+            {[['report', L('รายงานรายรับรายจ่าย', 'Income & spending report')], ['analytics', L('สถิติบิลเพื่อน', 'Group bill stats')], ['adjustments', L('ประวัติปรับยอด/การจ่ายของเพื่อน', 'Friend adjustments & payments')], ['dashboard', L('ภาพรวมบิลเพื่อน (แบบเดิม)', 'Group bills overview (classic)')]].map(([id, lbl], i, arr) => (
+              <button key={id} onClick={() => setTab(id)} className={`w-full flex items-center justify-between min-h-[52px] text-left text-[15px] font-semibold text-textPrimary ${i < arr.length - 1 ? 'border-b border-line' : ''}`}>
+                {lbl}
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-textSecondary"><path d="M9 5l7 7-7 7" /></svg>
+              </button>
+            ))}
+          </div>
           <p className="text-[11px] text-textMuted px-1">{L('ถ้ายอดไม่ตรงกับแอปธนาคาร (เช่น ออกเงินแทนเพื่อนไปก่อน หรือเพื่อนโอนคืนแล้ว) แตะบัญชีแล้วกด "ปรับยอดให้ตรง"', 'If a balance drifts from your bank (e.g. you fronted money or friends paid you back), tap the account and use "Match real balance".')}</p>
         </div>
       );
@@ -1645,42 +1728,22 @@ Rules:
 
       const ctx = { activeAccounts, say, saveTx, deleteTx, saveAccount, lang, L, busy, balances, txns, userDoc };
 
-      const NAV = [
-        { id: 'overview', label: L('ภาพรวม', 'Overview'), icon: <path d="M3 10.5L12 3l9 7.5M5 9.5V21h5v-6h4v6h5V9.5" /> },
-        { id: 'list', label: L('รายการ', 'Entries'), icon: <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /> },
-        { id: 'add' },
-        { id: 'accounts', label: L('บัญชี', 'Accounts'), icon: <><rect x="3" y="6" width="18" height="13" rx="2" /><path d="M3 10h18M7 15h3" /></> },
-        { id: 'report', label: L('รายงาน', 'Report'), icon: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /> },
-      ];
-
       return (
-        <div className="max-w-xl mx-auto">
-          {tab === 'overview' && <Overview />}
-          {tab === 'list' && <ListTab />}
-          {tab === 'accounts' && <AccountsTab />}
-          {tab === 'report' && <ReportTab />}
-
-          <nav className="fixed left-4 right-4 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[420px] z-40 bg-surface/95 backdrop-blur-xl rounded-full float-shadow border border-line grid grid-cols-5 items-center justify-items-center"
-            style={{ bottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))', height: '64px' }}>
-            {NAV.map(n => n.id === 'add' ? (
-              <button key="add" onClick={() => setSheet({})} aria-label={L('จดรายการ', 'New entry')} className="w-12 h-12 rounded-full bg-accent hover:bg-accent-hover flex items-center justify-center transition active:scale-95">
-                {PLUS_ICON}
-              </button>
-            ) : (
-              <button key={n.id} onClick={() => setTab(n.id)} aria-label={n.label} aria-current={tab === n.id ? 'page' : undefined} className="w-12 h-12 flex items-center justify-center">
-                <span className="w-12 h-12 rounded-full flex items-center justify-center transition" style={tab === n.id ? { background: 'rgb(var(--nav-active-bg))', color: 'rgb(var(--nav-active-fg))' } : { color: 'rgb(var(--text-secondary))' }}>
-                  <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{n.icon}</svg>
-                </span>
-              </button>
-            ))}
-          </nav>
-
+        <>
+          {tab && (
+            <div className="max-w-xl mx-auto">
+              {tab === 'home' && <Overview />}
+              {tab === 'money' && <ListTab />}
+              {tab === 'accounts' && <AccountsTab />}
+              {tab === 'report' && <ReportTab />}
+            </div>
+          )}
           {sheet && <FinTxSheet initial={sheet.tx} onClose={() => setSheet(null)} ctx={ctx} />}
           {acctSheet && <FinAcctSheet acct={acctSheet.acct} onClose={() => setAcctSheet(null)} ctx={ctx} />}
           {toastMsg && (
             <div role="status" className={`fixed bottom-24 left-5 right-5 sm:left-auto z-[70] bg-surface border px-4 py-3 rounded-2xl float-shadow text-sm ${toastMsg.kind === 'error' ? 'border-coral text-coral' : 'border-line text-textPrimary'}`}>{toastMsg.msg}</div>
           )}
-        </div>
+        </>
       );
     }
     // =================== END การเงินของฉัน ===================
@@ -1740,10 +1803,11 @@ Rules:
 
       const [db, setDb] = useState(null);
       const [toast, setToast] = useState(null);
-      const [activeTab, setActiveTab] = useState('dashboard');
-      // โหมดแอป: 'finance' = การเงินของฉัน, 'bills' = บิลเพื่อน (จำไว้ในเครื่อง)
-      const [appMode, setAppMode] = useState(() => { try { return localStorage.getItem('kmj_app_mode') || 'bills'; } catch (e) { return 'bills'; } });
-      useEffect(() => { try { localStorage.setItem('kmj_app_mode', appMode); } catch (e) {} }, [appMode]);
+      // หน้า: home | money | bills | friends | accounts | report | new-bill | adjustments | analytics | dashboard
+      const [activeTab, setActiveTab] = useState('home');
+      const [showAddMenu, setShowAddMenu] = useState(false);
+      const [finAddSignal, setFinAddSignal] = useState(null);
+      const openFinAdd = (type, categoryId) => setFinAddSignal(prev => ({ type, categoryId, n: ((prev && prev.n) || 0) + 1 }));
       
       const [friends, setFriends] = useState([]);
       const [bills, setBills] = useState([]);
@@ -3910,6 +3974,30 @@ Rules:
         return acc;
       }, 0);
 
+      const payableTotal = Object.keys(friendBalances).reduce((acc, name) => {
+        const fObj = friends.find(f => f.name.toLowerCase() === name.toLowerCase());
+        return (fObj?.isSelf || isSelfName(name)) ? acc : acc + Math.max(0, -friendBalances[name].totalOwed);
+      }, 0);
+      // คนที่ค้างเรา เรียงมากไปน้อย (หน้าแรก: รอเงินคืน)
+      const debtors = Object.keys(friendBalances)
+        .filter(name => { const fObj = friends.find(f => f.name.toLowerCase() === name.toLowerCase()); return !(fObj?.isSelf || isSelfName(name)) && friendBalances[name].totalOwed > 0.009; })
+        .map(name => {
+          const open = bills.filter(b => { const k = Object.keys(b.splits || {}).find(x => x.toLowerCase() === name.toLowerCase()); return k && owesMeOnBill(b, k) && !b.paidStatus?.[k] && (b.splits[k] || 0) > 0; });
+          const note = open.slice(0, 2).map(b => b.name).filter(Boolean).join(', ') + (open.length > 2 ? ` +${open.length - 2}` : '');
+          return { name, amount: friendBalances[name].totalOwed, note };
+        })
+        .sort((a, b) => b.amount - a.amount);
+      const MAIN_TABS = [
+        { id: 'home', label: L('หน้าแรก', 'Home'), icon: 'M3 10.5L12 3l9 7.5M5 9.5V21h5v-6h4v6h5V9.5' },
+        { id: 'money', label: L('รายการ', 'Entries'), icon: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01' },
+        { id: 'bills', label: L('บิลเพื่อน', 'Group bills'), icon: 'M5 8h14l-1 12H6L5 8zM9 8V6a3 3 0 0 1 6 0v2' },
+        { id: 'friends', label: L('เพื่อน', 'Friends'), icon: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM17 11.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM3 20a6 6 0 0 1 12 0M14 20a4.5 4.5 0 0 1 7-3.7' },
+        { id: 'accounts', label: L('บัญชี', 'Accounts'), icon: 'M3 6h18v13H3zM3 10h18M7 15h3' },
+      ];
+      // แถบล่างมือถือมีแค่ หน้าแรก/รายการ/เพื่อน/บัญชี — บิลเพื่อนอยู่ใต้ "รายการ", หน้ารองอยู่ใต้ "บัญชี"
+      const navActive = activeTab === 'bills' ? 'money'
+        : ['report', 'analytics', 'adjustments', 'dashboard'].includes(activeTab) ? 'accounts' : activeTab;
+
       const pendingDebtorsCount = Object.keys(friendBalances).filter(name => {
         const fObj = friends.find(f => f.name.toLowerCase() === name.toLowerCase());
         const isMe = fObj?.isSelf || isSelfName(name);
@@ -3963,8 +4051,12 @@ Rules:
       const billShareText = (bill) => `🧾 ${bill.name}\n${L('ยอดรวม', 'Total')}: ${bill.total?.toFixed(2)} RM\n` +
         (bill.billType === 'loan' ? `- ${L('ผู้ยืม', 'Borrower')}: ${bill.loanBorrower}` : (bill.items || []).map(i => `- ${i.name} (x${i.qty}): ${i.price} RM`).join('\n'));
 
+      // จากปุ่ม +: หารกับเพื่อน / ออกเงินแทนเพื่อน (= บิลแบบยืมเงิน: เพื่อนคนเดียวค้างเราเต็มจำนวน)
+      const startBillOfKind = (kind) => {
+        startNewBill();
+        if (kind === 'front') setBillType('loan');
+      };
       const startNewBill = () => {
-        setAppMode('bills');
         setEditingBillId(null);
         setNewBillName('');
         setBillType('delivery');
@@ -4069,12 +4161,12 @@ Rules:
               </div>
 
               <div className="flex items-center gap-2 shrink-0" data-header-actions>
-                {isAdmin && appMode === 'bills' && (
+                {isAdmin && (
                   <button
-                    onClick={startNewBill}
+                    onClick={() => setShowAddMenu(true)}
                     className="hidden sm:flex bg-accent hover:bg-accent-hover font-bold px-4 h-11 rounded-xl transition text-sm items-center gap-1.5"
                   >
-                    {PLUS_ICON} {t('newBill')}
+                    {PLUS_ICON} {L('จด', 'Add')}
                   </button>
                 )}
                 <button
@@ -4114,45 +4206,49 @@ Rules:
                 )}
               </div>
             </div>
-            {isAdmin && (
-              <div className="max-w-4xl mx-auto px-4 sm:px-5 pb-2">
-                <div className="max-w-xl mx-auto grid grid-cols-2 gap-1 bg-subtle p-1 rounded-xl border border-line" role="tablist" aria-label={L('โหมด', 'Mode')}>
-                  {[['finance', L('การเงินของฉัน', 'My money')], ['bills', L('บิลเพื่อน', 'Group bills')]].map(([id, lbl]) => (
-                    <button key={id} role="tab" aria-selected={appMode === id} onClick={() => setAppMode(id)} className={`h-9 rounded-[9px] text-[13px] transition ${appMode === id ? 'bg-surface text-textPrimary font-bold card-shadow' : 'text-textSecondary'}`}>{lbl}</button>
-                  ))}
-                </div>
-              </div>
-            )}
           </header>
 
-          <main className={`max-w-4xl mx-auto px-4 sm:px-5 mt-3 ${appMode === 'bills' && activeTab === 'new-bill' ? 'pb-4' : 'pb-28'} ${appMode === 'finance' ? 'sm:pb-28' : 'sm:pb-8'}`}>
+          <main className={`max-w-4xl mx-auto px-4 sm:px-5 mt-3 ${activeTab === 'new-bill' ? 'pb-4' : 'pb-28'} sm:pb-8`}>
 
-            {/* การเงินของฉัน */}
-            {appMode === 'finance' && isAdmin && currentUser && (
-              <FinanceView db={db} appId={appId} uid={currentUser.uid} bills={bills} adjustments={adjustments} friends={friends} receivableTotal={totalOwedAmount} payableTotal={Object.keys(friendBalances).reduce((acc, name) => { const fObj = friends.find(f => f.name.toLowerCase() === name.toLowerCase()); return (fObj?.isSelf || isSelfName(name)) ? acc : acc + Math.max(0, -friendBalances[name].totalOwed); }, 0)} lang={lang} L={L} />
+            {/* แท็บ — จอใหญ่แสดงด้านบน มือถือใช้แถบล่าง */}
+            {isAdmin && activeTab !== 'new-bill' && (
+              <div className="hidden sm:grid grid-cols-5 bg-subtle p-1 rounded-2xl gap-1 mb-6 border border-line max-w-3xl mx-auto">
+                {MAIN_TABS.map(tab => (
+                  <button key={tab.id} onClick={() => setActiveTab(tab.id)} aria-current={navActive === tab.id ? 'page' : undefined}
+                    className={`h-10 px-3 text-center rounded-xl font-semibold text-sm transition truncate ${navActive === tab.id ? 'bg-surface text-textPrimary card-shadow' : 'text-textSecondary hover:text-textPrimary'}`}>
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
             )}
 
-            {/* Tabs — จอใหญ่แสดงแถบด้านบน มือถือใช้ Bottom Nav แทน */}
-            <div className={`hidden ${appMode === 'bills' ? 'sm:grid' : ''} grid-cols-5 bg-subtle p-1 rounded-2xl gap-1 mb-6 border border-line`}>
-              {[
-                { id: 'dashboard', label: t('dashboard') },
-                { id: 'bills', label: `${t('history')} (${bills.length})` },
-                { id: 'friends', label: `${t('friends')} (${friends.filter(f => !f.isArchived).length})` },
-                { id: 'adjustments', label: `${t('adjustments')} (${adjustments.length})` },
-                { id: 'analytics', label: t('analytics') }
-              ].map(tab => (
-                <button 
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`py-2 px-3 text-center rounded-xl font-semibold text-xs sm:text-sm transition duration-150 truncate ${activeTab === tab.id ? 'bg-surface text-textPrimary card-shadow' : 'text-textSecondary hover:text-textPrimary'}`}
-                >
-                  {tab.label}
+            {/* รายการ: สลับ เงินของฉัน / บิลเพื่อน */}
+            {(activeTab === 'money' || activeTab === 'bills') && (
+              <div className="max-w-xl mx-auto grid grid-cols-2 gap-1 bg-subtle p-1 rounded-xl border border-line mb-3" role="tablist" aria-label={L('รายการ', 'Entries')}>
+                {[['money', L('เงินของฉัน', 'My money')], ['bills', `${L('บิลเพื่อน', 'Group bills')} (${bills.length})`]].map(([id, lbl]) => (
+                  <button key={id} role="tab" aria-selected={activeTab === id} onClick={() => setActiveTab(id)} className={`h-10 rounded-[9px] text-[13px] transition ${activeTab === id ? 'bg-surface text-textPrimary font-bold card-shadow' : 'text-textSecondary'}`}>{lbl}</button>
+                ))}
+              </div>
+            )}
+
+            {/* หน้าย้อนกลับไปบัญชี (หน้ารองที่อยู่ใต้ "บัญชี") */}
+            {['report', 'analytics', 'adjustments', 'dashboard'].includes(activeTab) && (
+              <div className="max-w-xl mx-auto mb-2">
+                <button onClick={() => setActiveTab('accounts')} className="h-10 -ml-2 px-2 flex items-center gap-1 text-sm font-semibold text-textSecondary hover:text-textPrimary">
+                  <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 5l-7 7 7 7" /></svg>{L('บัญชีและอื่นๆ', 'Accounts & more')}
                 </button>
-              ))}
-            </div>
+              </div>
+            )}
+
+            {isAdmin && currentUser && (
+              <FinanceView db={db} appId={appId} uid={currentUser.uid} bills={bills} adjustments={adjustments} friends={friends}
+                receivableTotal={totalOwedAmount} payableTotal={payableTotal} debtors={debtors}
+                view={['home', 'money', 'accounts', 'report'].includes(activeTab) ? activeTab : null}
+                onNavigate={setActiveTab} addSignal={finAddSignal} onStartBill={startBillOfKind} lang={lang} L={L} />
+            )}
 
             {/* --- 1. DASHBOARD --- */}
-            {appMode === 'bills' && activeTab === 'dashboard' && (
+            {activeTab === 'dashboard' && (
               <div className="space-y-4 max-w-xl mx-auto">
                 {/* ยอดรวม + แถบเทียบ ค้างเรา / เราค้าง */}
                 <div className="bg-surface rounded-[20px] p-5 card-shadow space-y-3.5">
@@ -4246,7 +4342,7 @@ Rules:
             )}
 
             {/* --- 2. CREATE / EDIT TRANSACTION --- */}
-            {appMode === 'bills' && activeTab === 'new-bill' && (
+            {activeTab === 'new-bill' && (
               isAdmin ? (
                 <form onSubmit={handleSaveBill} className="max-w-xl mx-auto space-y-4">
                   <div className="flex items-center justify-between h-12">
@@ -4909,7 +5005,7 @@ Rules:
             )}
 
             {/* --- 3. BILL HISTORY --- */}
-            {appMode === 'bills' && activeTab === 'bills' && (
+            {activeTab === 'bills' && (
               <div className="space-y-3 max-w-xl mx-auto">
                 <div className="flex items-center justify-between h-11 px-1">
                   <h2 className="text-[22px] font-bold text-textPrimary">{t('history')} <span className="text-[15px] font-medium text-textSecondary">{bills.length}</span></h2>
@@ -5097,7 +5193,7 @@ Rules:
             )}
 
             {/* --- 4. FRIENDS TAB --- */}
-            {appMode === 'bills' && activeTab === 'friends' && (
+            {activeTab === 'friends' && (
               <div className="space-y-3 max-w-xl mx-auto">
                 <div className="flex items-center justify-between h-11 px-1">
                   <h2 className="text-[22px] font-bold text-textPrimary">{L('เพื่อน', 'Friends')} <span className="text-[15px] font-medium text-textSecondary">{friends.filter(f => !f.isArchived && !f.isSelf).length}</span></h2>
@@ -5220,7 +5316,7 @@ Rules:
             )}
 
             {/* --- 5. ADJUSTMENTS TAB --- */}
-            {appMode === 'bills' && activeTab === 'adjustments' && (
+            {activeTab === 'adjustments' && (
               <div className="space-y-3 max-w-xl mx-auto">
                 <div className="flex items-center h-11 px-1">
                   <h2 className="text-[22px] font-bold text-textPrimary">{L('ประวัติการชำระ', 'Payments')} <span className="text-[15px] font-medium text-textSecondary">{adjustments.length}</span></h2>
@@ -5279,7 +5375,7 @@ Rules:
             )}
 
             {/* --- 6. ANALYTICS & BACKUP TAB --- */}
-            {appMode === 'bills' && activeTab === 'analytics' && (() => {
+            {activeTab === 'analytics' && (() => {
               const shiftMonth = (delta) => {
                 const [y, m] = selectedMonth.split('-').map(Number);
                 const d = new Date(y, m - 1 + delta, 1);
@@ -5440,51 +5536,69 @@ Rules:
 
           </main>
 
-          {/* --- BOTTOM NAV: แคปซูลลอย ไอคอนล้วน (มือถือเท่านั้น) --- */}
-          {appMode === 'bills' && activeTab !== 'new-bill' && (
+          {/* --- BOTTOM NAV (มือถือ): หน้าแรก · รายการ · + · เพื่อน · บัญชี --- */}
+          {isAdmin && activeTab !== 'new-bill' && (
           <nav
             className="sm:hidden fixed left-4 right-4 z-40 bg-surface/95 backdrop-blur-xl rounded-full float-shadow border border-line grid grid-cols-5 items-center justify-items-center"
             style={{ bottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))', height: '64px' }}
           >
-            {[
-              { id: 'dashboard', label: t('dashboard') },
-              { id: 'bills', label: t('history') },
-              { id: 'friends', label: t('friends') },
-              { id: 'adjustments', label: t('adjustments'), badge: adjustments.filter(a => !a.isSettled).length },
-              { id: 'analytics', label: t('analytics') }
-            ].map(tab => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                aria-label={tab.label}
-                aria-current={activeTab === tab.id ? 'page' : undefined}
-                className="relative w-12 h-12 flex items-center justify-center"
-              >
-                <span
-                  className="w-12 h-12 rounded-full flex items-center justify-center transition"
-                  style={activeTab === tab.id ? { background: 'rgb(var(--nav-active-bg))', color: 'rgb(var(--nav-active-fg))' } : { color: 'rgb(var(--text-secondary))' }}
-                >
-                  {NAV_ICONS[tab.id]}
+            {[MAIN_TABS[0], MAIN_TABS[1], { id: 'add' }, MAIN_TABS[3], MAIN_TABS[4]].map(tab => tab.id === 'add' ? (
+              <button key="add" onClick={() => setShowAddMenu(true)} aria-label={L('จดรายการ', 'Add')} className="w-14 h-14 rounded-full bg-accent hover:bg-accent-hover text-[#1C1B18] flex items-center justify-center transition active:scale-95">
+                <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+              </button>
+            ) : (
+              <button key={tab.id} onClick={() => setActiveTab(tab.id)} aria-label={tab.label} aria-current={navActive === tab.id ? 'page' : undefined} className="relative w-12 h-12 flex items-center justify-center">
+                <span className="w-12 h-12 rounded-full flex items-center justify-center transition"
+                  style={navActive === tab.id ? { background: 'rgb(var(--nav-active-bg))', color: 'rgb(var(--nav-active-fg))' } : { color: 'rgb(var(--text-secondary))' }}>
+                  <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={tab.icon} /></svg>
                 </span>
-                {tab.badge > 0 && (
-                  <span className="absolute top-0 right-0 min-w-[18px] h-[18px] px-1 rounded-full bg-coral text-[10px] font-bold flex items-center justify-center leading-none">
-                    {tab.badge > 9 ? '9+' : tab.badge}
-                  </span>
-                )}
               </button>
             ))}
           </nav>
           )}
 
-          {/* --- FLOATING CALCULATOR BUTTON --- */}
-          <button
+          {/* --- ปุ่ม +: จดอะไร --- */}
+          {showAddMenu && (
+            <div className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4" onClick={() => setShowAddMenu(false)}>
+              <div role="dialog" aria-modal="true" aria-label={L('จดอะไรดี', 'What to add')} className="bg-surface w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl px-5 pt-3 space-y-2.5 float-shadow" style={{ paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom, 0px))' }} onClick={e => e.stopPropagation()}>
+                <div className="sm:hidden mx-auto w-10 h-1 rounded-full bg-line" aria-hidden="true"></div>
+                <div className="flex justify-between items-center">
+                  <h3 className="font-bold text-xl text-textPrimary">{L('จดอะไรดี?', 'What to add?')}</h3>
+                  <button type="button" onClick={() => setShowAddMenu(false)} aria-label={L('ปิด', 'Close')} className="w-11 h-11 -mr-2 rounded-full flex items-center justify-center text-textSecondary hover:bg-subtle">
+                    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                  </button>
+                </div>
+                {[
+                  { icon: 'wallet', title: L('จ่ายเอง', 'I paid for myself'), sub: L('ข้าว กาแฟ ของใช้ · เข้ารายจ่ายของฉัน', 'Food, coffee, stuff · my spending'), go: () => openFinAdd('expense') },
+                  { icon: 'split', title: L('หารกับเพื่อน', 'Split with friends'), sub: L('กินด้วยกัน แชร์ Grab · ใครจ่ายก็ได้', 'Shared meal or ride · anyone can pay'), go: () => startBillOfKind('split'), hi: true },
+                  { icon: 'lend', title: L('ออกเงินแทนเพื่อน', 'Paid for a friend'), sub: L('เช่น จ่าย J&T ให้ Panda ก่อน แล้วเขาคืนทีหลัง', 'e.g. paid a parcel for a friend, they pay back later'), go: () => startBillOfKind('front') },
+                  { icon: 'repay', title: L('รับเงิน', 'Money in'), sub: L('เงินเดือน เงินจากบ้าน', 'Salary, family, other income'), go: () => openFinAdd('income') },
+                  { icon: 'transfer', title: L('โอนระหว่างบัญชี', 'Move between accounts'), sub: L('เช่น ถอนเงินสด เติม TnG', 'e.g. cash withdrawal, top up e-wallet'), go: () => openFinAdd('transfer') },
+                ].map(o => (
+                  <button key={o.icon} onClick={() => { setShowAddMenu(false); o.go(); }} className={`w-full flex items-center gap-3.5 min-h-[68px] px-4 rounded-2xl text-left transition active:scale-[0.99] ${o.hi ? 'bg-accent hover:bg-accent-hover text-[#1C1B18]' : 'bg-subtle hover:bg-line text-textPrimary'}`}>
+                    <span className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 ${o.hi ? 'bg-[#F6F5F1]/70' : 'bg-surface'}`}><FinIcon name={o.icon} size={22} /></span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-base font-bold">{o.title}</span>
+                      <span className={`block text-xs ${o.hi ? 'text-[#3A3933]' : 'text-textSecondary'}`}>{o.sub}</span>
+                    </span>
+                  </button>
+                ))}
+                <button onClick={() => { setShowAddMenu(false); startBillOfKind('split'); }} className="w-full h-12 rounded-xl border border-dashed border-line text-sm font-semibold text-textSecondary flex items-center justify-center gap-2 hover:bg-subtle">
+                  <FinIcon name="paste" size={18} /> {L('วางผลอ่านใบเสร็จจาก AI', 'Paste receipt from AI')}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* --- FLOATING CALCULATOR BUTTON (เฉพาะหน้าลงบิล) --- */}
+          {activeTab === 'new-bill' && <button
             onClick={() => setShowCalc(!showCalc)}
             aria-label={t('calculator')}
             className="fixed bottom-28 right-5 sm:bottom-5 z-40 bg-surface border border-line text-textPrimary w-12 h-12 rounded-full float-shadow flex items-center justify-center transition active:scale-90"
             title={t('calculator')}
           >
             <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/></svg>
-          </button>
+          </button>}
 
           {/* --- FLOATING CALCULATOR MODAL --- */}
           {showCalc && (
