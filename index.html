@@ -526,6 +526,8 @@ Rules:
 - note: short hint about who shares it if the user described a group (e.g. "beer drinkers"), else "".
 - serviceChargePercent / taxPercent: the % printed on the receipt (e.g. 10, 6, 8), else 0. serviceChargeAmount / taxAmount: the money amounts.
 - If prices already include tax and there is no separate tax line, set taxPercent and taxAmount to 0.
+- If the tax is charged only on the delivery fee (the tax amount is far smaller than taxPercent × subtotal, e.g. 6% of an 8.00 delivery fee = 0.48), add it to deliveryFee and set taxPercent and taxAmount to 0.
+- If the receipt spans several screenshots, combine them and list each item only once.
 - Delivery apps (Grab, Foodpanda, ShopeeFood): put platform fee / service fee / small order fee in otherFees.
 - discount is a positive number (total of all promos/vouchers). rounding may be negative.
 - Numbers only: no currency symbols and no thousand separators (write 620000, not 620,000). Use 0 for anything not on the receipt.`;
