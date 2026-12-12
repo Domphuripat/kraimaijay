@@ -110,6 +110,12 @@
       color-scheme: light;
     }
     /* ===== โหมดมืด ===== */
+    /* iPhone: Safari ซูมเข้าเองเมื่อแตะช่องที่ตัวอักษรเล็กกว่า 16px — บังคับช่องกรอกให้ 16px เฉพาะบน iOS
+       (ช่องตัวใหญ่ เช่น ยอดเงิน ไม่โดน) ยังซูมด้วยสองนิ้วได้ตามปกติ */
+    @supports (-webkit-touch-callout: none) {
+      input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([class*="text-[2"]):not([class*="text-[3"]):not([class*="text-[4"]):not([class*="text-[5"]):not(.text-xl):not(.text-2xl):not(.text-3xl):not(.text-4xl),
+      select, textarea { font-size: 16px !important; }
+    }
     html.dark {
       --bg: 14 15 17;             /* #0E0F11 */
       --surface: 23 25 29;        /* #17191D */
