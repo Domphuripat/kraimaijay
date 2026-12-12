@@ -350,8 +350,8 @@
         settledSection: "Settled",
         copyShort: "Copy",
         partialOrAdjust: "Partial pay / Adjust",
-        settleAllAmt: "Settle all {amt}",
-        settleMyDebt: "I paid it all {amt}",
+        settleAllAmt: "Got it back · {amt}",
+        settleMyDebt: "I paid them back · {amt}",
         fifoThisBill: "Net off old bills with this ({amt})",
       },
       th: {
@@ -490,8 +490,8 @@
         settledSection: "เคลียร์แล้ว",
         copyShort: "คัดลอก",
         partialOrAdjust: "รับชำระบางส่วน / ปรับยอด",
-        settleAllAmt: "เคลียร์ทั้งหมด {amt}",
-        settleMyDebt: "เราจ่ายครบแล้ว {amt}",
+        settleAllAmt: "รับคืนแล้ว · {amt}",
+        settleMyDebt: "ฉันคืนแล้ว · {amt}",
         fifoThisBill: "หักล้างบิลเก่าด้วยบิลนี้ ({amt})",
       }
     };
@@ -1297,7 +1297,13 @@ Rules:
       const [acctSheet, setAcctSheet] = useState(null); // ฟอร์มบัญชี: { acct?: existing }
       const [busy, setBusy] = useState(false);
       const [toastMsg, setToastMsg] = useState(null);
-      const [finSettings, setFinSettings] = useState(null); // { groupAccountId, groupSince }
+      const [finSettings, setFinSettings] = useState(null); // { groupAccountId, groupSince, budget }
+      const [budgetEdit, setBudgetEdit] = useState(null); // null = ไม่ได้แก้, string = กำลังพิมพ์
+      const saveBudget = async () => {
+        const v = r2(parseFloat(String(budgetEdit || '').replace(/,/g, '')) || 0);
+        try { await userDoc.collection('settings').doc('finance').set({ budget: v }, { merge: true }); setBudgetEdit(null); say(v ? L('ตั้งงบแล้ว', 'Budget saved') : L('ลบงบแล้ว', 'Budget removed')); }
+        catch (e) { say(L('บันทึกไม่สำเร็จ', 'Save failed'), 'error'); }
+      };
 
       const say = (msg, kind = 'ok') => { setToastMsg({ msg, kind }); setTimeout(() => setToastMsg(null), 2600); };
       // ปุ่ม + ของแอป ส่งสัญญาณมาให้เปิดฟอร์ม
@@ -1515,21 +1521,41 @@ Rules:
 
             {finSettings && !finSettings.groupAccountId && activeAccounts.length > 0 && <Card><GroupLinkPicker compact /></Card>}
 
-            <Card className="space-y-2.5">
-              <div className="flex justify-between items-center">
-                <span className="text-sm font-bold text-textPrimary">{L('ใช้ไป', 'Spent')}</span>
-                <MonthSwitch />
-              </div>
-              <p className="font-mono text-[28px] leading-none font-bold tabular">{fmtMoney(summary.expense)} <span className="font-sans text-[13px] font-medium text-textSecondary">/ {L('รับ', 'in')} {fmtMoney(summary.income)}</span></p>
-              <div className="h-2.5 rounded-full bg-subtle overflow-hidden" aria-hidden="true">
-                <div className="h-full rounded-full" style={{ width: `${summary.income > 0 ? Math.min(100, summary.expense / summary.income * 100) : (summary.expense > 0 ? 100 : 0)}%`, background: summary.expense > summary.income && summary.income > 0 ? 'rgb(var(--coral))' : 'rgb(var(--text-primary))' }}></div>
-              </div>
-              <p className="text-xs text-textSecondary">
-                {summary.income > 0
-                  ? <>{L('เหลือ', 'Left')} <b className={`font-mono ${summary.net < 0 ? 'text-coral' : 'text-mint'}`}>{summary.net < 0 ? '−' : ''}{fmtMoney(Math.abs(summary.net))}</b>{daysLeft > 0 && summary.net > 0 ? <> · {L('ใช้ได้วันละ', 'about')} <b className="font-mono">{fmtMoney(summary.net / daysLeft)}</b>{L('', '/day')}</> : null}</>
-                  : L('จดรายรับ (เช่น เงินเดือน) เพื่อดูว่าเหลือใช้เท่าไหร่', 'Add income (e.g. salary) to see what\'s left')}
-              </p>
-            </Card>
+            {(() => {
+              const budget = Number(finSettings && finSettings.budget) || 0;
+              const cap = budget || summary.income;
+              const left = r2(cap - summary.expense);
+              const pct = cap > 0 ? Math.min(100, summary.expense / cap * 100) : (summary.expense > 0 ? 100 : 0);
+              const over = cap > 0 && summary.expense > cap;
+              return (
+                <Card className="space-y-2.5">
+                  <div className="flex justify-between items-center">
+                    <span className="text-sm font-bold text-textPrimary">{L('ใช้ไป', 'Spent')}</span>
+                    <MonthSwitch />
+                  </div>
+                  <p className="font-mono text-[28px] leading-none font-bold tabular">{fmtMoney(summary.expense)} <span className="font-sans text-[13px] font-medium text-textSecondary">/ {budget ? L('งบ', 'budget') : L('รับ', 'in')} {fmtMoney(cap)}</span></p>
+                  <div className="h-2.5 rounded-full bg-subtle overflow-hidden" aria-hidden="true">
+                    <div className="h-full rounded-full" style={{ width: `${pct}%`, background: over ? 'rgb(var(--coral))' : (pct > 85 ? 'rgb(var(--amber))' : 'rgb(var(--text-primary))') }}></div>
+                  </div>
+                  {budgetEdit !== null ? (
+                    <div className="flex gap-2">
+                      <input type="text" inputMode="decimal" autoFocus value={budgetEdit} onChange={e => setBudgetEdit(e.target.value.replace(/[^0-9.]/g, ''))} placeholder={L('งบต่อเดือน (RM)', 'Monthly budget (RM)')} aria-label={L('งบต่อเดือน', 'Monthly budget')} className="flex-1 min-w-0 h-11 bg-subtle border border-line rounded-xl px-3 font-mono text-sm text-textPrimary outline-none focus:border-accent" />
+                      <button onClick={saveBudget} className="h-11 px-4 rounded-xl bg-accent hover:bg-accent-hover text-[#1C1B18] text-sm font-bold">{L('บันทึก', 'Save')}</button>
+                      <button onClick={() => setBudgetEdit(null)} className="h-11 px-3 rounded-xl text-sm font-semibold text-textSecondary hover:bg-subtle">{L('ยกเลิก', 'Cancel')}</button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs text-textSecondary min-w-0">
+                        {cap > 0
+                          ? <>{over ? L('เกินไป', 'Over by') : L('เหลือ', 'Left')} <b className={`font-mono ${over ? 'text-coral' : 'text-mint'}`}>{fmtMoney(Math.abs(left))}</b>{!over && daysLeft > 0 ? <> · {L('ใช้ได้วันละ', 'about')} <b className="font-mono">{fmtMoney(left / daysLeft)}</b>{L('', '/day')}</> : null}</>
+                          : L('ตั้งงบต่อเดือน หรือจดรายรับ เพื่อดูว่าเหลือใช้เท่าไหร่', 'Set a monthly budget or add income to see what\'s left')}
+                      </p>
+                      <button onClick={() => setBudgetEdit(budget ? String(budget) : '')} className="shrink-0 h-8 px-3 rounded-full bg-subtle border border-line text-xs font-semibold text-textPrimary">{budget ? L('แก้งบ', 'Edit budget') : L('ตั้งงบ', 'Set budget')}</button>
+                    </div>
+                  )}
+                </Card>
+              );
+            })()}
 
             <div className="space-y-2">
               <p className="text-xs font-semibold text-textSecondary px-1">{L('จดเร็ว แตะเดียว', 'Quick add')}</p>
@@ -1748,6 +1774,128 @@ Rules:
     }
     // =================== END การเงินของฉัน ===================
 
+    // ---------- บิลกับเพื่อนแบบเร็ว (หารเท่ากัน / ออกแทน) ----------
+    // ใช้ calculateBillSplits ตัวเดียวกับหน้าลงบิลเต็ม จึงได้เศษสตางค์แบบยุติธรรมเหมือนเดิม
+    function QuickBillSheet({ kind: initialKind, friends, accounts, defaultAccount, calc, onSave, onAdvanced, onClose, busy, L }) {
+      const [kind, setKind] = useState(initialKind || 'split');
+      const [name, setName] = useState('');
+      const [amount, setAmount] = useState('');
+      const [btype, setBtype] = useState('delivery');
+      const active = friends.filter(f => !f.isArchived);
+      const self = active.find(f => f.isSelf || isSelfName(f.name));
+      const selfName = self ? self.name : 'Me (Dom)';
+      const [sel, setSel] = useState(() => ({ [selfName]: true }));
+      const [borrower, setBorrower] = useState('');
+      const [payer, setPayer] = useState(selfName);
+      const [acct, setAcct] = useState(defaultAccount || (accounts[0] && accounts[0].id) || '');
+      const amt = r2(parseFloat(String(amount).replace(/,/g, '')) || 0);
+      const people = kind === 'front' ? (borrower ? [borrower] : []) : active.map(f => f.name).filter(n => sel[n]);
+      const preview = useMemo(() => {
+        if (amt <= 0 || people.length === 0) return null;
+        if (kind === 'front') return calc([], 0, 0, 0, 0, 0, people, 'inclusive', 'loan', 0, 0, amt, borrower, 'distribute', selfName);
+        if (btype === 'ride') return calc([], 0, 0, 0, 0, 0, people, 'inclusive', 'ride', amt, 0, 0, '', 'distribute', payer);
+        return calc([{ id: 'q1', name: name || L('รวม', 'Total'), price: amt, qty: 1, taxRate: 0, sharedWith: people }], 0, 0, 0, 0, 0, people, 'inclusive', btype, 0, 0, 0, '', 'distribute', payer);
+      }, [amt, kind, btype, borrower, payer, name, people.join('|')]);
+      const iPay = kind === 'front' || isSelfName(payer) || (self && payer === self.name);
+      const myShare = preview && preview.splits ? (Number(Object.entries(preview.splits).find(([k]) => isSelfName(k) || (self && k === self.name))?.[1]) || 0) : 0;
+      const friendsOwe = preview && iPay ? r2(amt - myShare) : 0;
+
+      const save = () => {
+        if (amt <= 0) return alert(L('ใส่ยอดเงินก่อน', 'Enter an amount'));
+        if (kind === 'front' && !borrower) return alert(L('เลือกเพื่อนที่ออกแทนให้', 'Pick the friend you paid for'));
+        if (kind === 'split' && people.length < 2) return alert(L('เลือกคนที่หารด้วยอย่างน้อย 2 คน', 'Pick at least 2 people'));
+        onSave({ kind, name: name.trim() || (kind === 'front' ? L('ออกแทน', 'Paid for') + ' ' + borrower : L('บิลหาร', 'Split bill')), amt, btype: kind === 'front' ? 'loan' : btype, people, borrower, payer: kind === 'front' ? selfName : payer, acct: iPay ? acct : (acct || ''), calculated: preview });
+      };
+      const chip = (on) => `h-10 px-3.5 rounded-full text-[13px] transition ${on ? 'chip-on font-semibold' : 'bg-subtle text-textPrimary border border-line'}`;
+      return (
+        <div className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
+          <div role="dialog" aria-modal="true" aria-label={L('บิลกับเพื่อน', 'Bill with friends')} className="bg-surface w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl max-h-[94vh] flex flex-col float-shadow" onClick={e => e.stopPropagation()}>
+            <div className="px-5 pt-3 pb-2 space-y-3.5 overflow-y-auto">
+              <div className="sm:hidden mx-auto w-10 h-1 rounded-full bg-line" aria-hidden="true"></div>
+              <div className="flex justify-between items-center">
+                <h3 className="font-bold text-[17px] text-textPrimary">{L('บิลกับเพื่อน', 'Bill with friends')}</h3>
+                <button type="button" onClick={onClose} aria-label={L('ปิด', 'Close')} className="w-10 h-10 -mr-2 rounded-full flex items-center justify-center text-textSecondary hover:bg-subtle">
+                  <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                </button>
+              </div>
+              <div role="tablist" className="grid grid-cols-2 gap-1 bg-subtle p-1 rounded-xl border border-line">
+                {[['split', L('หารกัน', 'Split')], ['front', L('ออกแทนเพื่อน', 'Paid for a friend')]].map(([id, lbl]) => (
+                  <button key={id} role="tab" aria-selected={kind === id} onClick={() => setKind(id)} className={`h-10 rounded-[9px] text-[13px] transition ${kind === id ? 'bg-surface text-textPrimary font-bold card-shadow' : 'text-textSecondary'}`}>{lbl}</button>
+                ))}
+              </div>
+              <div className="bg-subtle rounded-2xl px-4 py-3 space-y-2">
+                <label className="block text-xs font-semibold text-textSecondary">{L('ชื่อบิล', 'Bill name')}
+                  <input value={name} onChange={e => setName(e.target.value)} placeholder={kind === 'front' ? L('เช่น J&T ส่งของ', 'e.g. parcel') : L('เช่น KFC มื้อเย็น', 'e.g. dinner')} className="block w-full mt-0.5 bg-transparent text-[17px] font-bold text-textPrimary outline-none placeholder:text-textMuted placeholder:font-normal" />
+                </label>
+                <label className="flex items-baseline gap-2 border-t border-line pt-2">
+                  <span className="sr-only">{L('ยอดเงิน', 'Amount')}</span>
+                  <input type="text" inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0.00" className="flex-1 min-w-0 bg-transparent font-mono text-[36px] font-bold tabular text-textPrimary outline-none placeholder:text-textMuted" />
+                  <span className="text-sm font-semibold text-textSecondary">RM</span>
+                </label>
+              </div>
+              {kind === 'split' && (
+                <div className="flex gap-1.5">
+                  {[['delivery', L('อาหาร', 'Food')], ['ride', L('ค่ารถ', 'Ride')], ['dinein', L('นั่งร้าน', 'Dine-in')]].map(([id, lbl]) => (
+                    <button key={id} type="button" onClick={() => setBtype(id)} className={chip(btype === id)}>{lbl}</button>
+                  ))}
+                </div>
+              )}
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-textSecondary">{kind === 'front' ? L('ออกแทนใคร', 'Paid for who') : L('ใครบ้าง (แตะเพื่อเลือก)', 'Who\'s in (tap)')}</p>
+                <div className="grid grid-cols-4 gap-2">
+                  {active.filter(f => kind === 'split' || !(f.isSelf || isSelfName(f.name))).map(f => {
+                    const on = kind === 'front' ? borrower === f.name : !!sel[f.name];
+                    const share = preview && preview.splits && on ? preview.splits[f.name] : null;
+                    return (
+                      <button key={f.id} type="button" aria-pressed={on} onClick={() => kind === 'front' ? setBorrower(f.name) : setSel(p => ({ ...p, [f.name]: !p[f.name] }))}
+                        className={`min-h-[80px] rounded-2xl flex flex-col items-center justify-center gap-1 px-1 transition ${on ? 'bg-accent text-[#1C1B18] ring-2 ring-[#1C1B18]' : 'bg-subtle text-textPrimary'}`}>
+                        <span className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-sm ${on ? 'bg-[#F6F5F1]/70' : 'bg-surface'}`}>{(f.name || '?').trim().charAt(0).toUpperCase()}</span>
+                        <span className="text-xs font-semibold truncate max-w-full">{(f.isSelf || isSelfName(f.name)) ? L('ฉัน', 'Me') : f.name}</span>
+                        {share != null && <span className="font-mono text-[11px] font-bold">{Number(share).toFixed(2)}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              {kind === 'split' && (
+                <div className="space-y-1.5">
+                  <p className="text-xs font-semibold text-textSecondary">{L('ใครจ่าย', 'Who paid')}</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {active.filter(f => sel[f.name]).map(f => (
+                      <button key={f.id} type="button" onClick={() => setPayer(f.name)} className={chip(payer === f.name)}>{(f.isSelf || isSelfName(f.name)) ? L('ฉัน', 'Me') : f.name}</button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {accounts.length > 0 && (iPay || myShare > 0) && (
+                <div className="space-y-1.5">
+                  <p className="text-xs font-semibold text-textSecondary">{iPay ? L('ฉันจ่ายจากบัญชี', 'I paid from') : L('ส่วนของฉันจ่ายจากบัญชี', 'My share comes from')}</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {accounts.map(a => <button key={a.id} type="button" onClick={() => setAcct(a.id)} className={chip(acct === a.id)}>{a.name}</button>)}
+                  </div>
+                </div>
+              )}
+              {preview && (
+                <div className="rounded-2xl px-4 py-3 space-y-1.5 text-[13px]" style={{ background: 'rgb(var(--hero-bg))', color: 'rgb(var(--hero-fg))' }}>
+                  {iPay && acct && <div className="flex justify-between"><span style={{ color: 'rgb(var(--hero-muted))' }}>{(accounts.find(a => a.id === acct) || {}).name}</span><span className="font-mono font-bold">−{amt.toFixed(2)}</span></div>}
+                  <div className="flex justify-between"><span style={{ color: 'rgb(var(--hero-muted))' }}>{L('รายจ่ายของฉัน', 'My spending')}</span><span className="font-mono font-bold">{myShare.toFixed(2)}</span></div>
+                  {iPay
+                    ? <div className="flex justify-between"><span style={{ color: 'rgb(var(--hero-muted))' }}>{L('เพื่อนจะคืนฉัน', 'Friends will pay me')}</span><span className="font-mono font-bold" style={{ color: 'rgb(var(--hero-pos))' }}>{friendsOwe.toFixed(2)}</span></div>
+                    : <div className="flex justify-between"><span style={{ color: 'rgb(var(--hero-muted))' }}>{L(`ฉันต้องคืน ${payer}`, `I owe ${payer}`)}</span><span className="font-mono font-bold" style={{ color: 'rgb(var(--hero-neg))' }}>{myShare.toFixed(2)}</span></div>}
+                </div>
+              )}
+              <button type="button" onClick={() => onAdvanced({ kind, name, amt, btype, people, borrower, payer, acct })} className="w-full h-11 rounded-xl text-sm font-semibold text-textSecondary hover:bg-subtle">
+                {L('แยกตามเมนู / ค่าส่ง / ส่วนลด → หน้าลงบิลแบบละเอียด', 'Itemise, fees, discounts → full bill editor')}
+              </button>
+            </div>
+            <div className="px-5 pt-3 border-t border-line" style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))' }}>
+              <button type="button" onClick={save} disabled={busy} className="w-full h-12 rounded-xl bg-accent hover:bg-accent-hover text-[#1C1B18] font-bold text-sm transition disabled:opacity-50">{busy ? L('กำลังบันทึก...', 'Saving...') : L('บันทึกบิล', 'Save bill')}</button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     function App() {
       const [lang, setLang] = useState(() => localStorage.getItem('kraimaijay_lang') || 'th');
 
@@ -1806,6 +1954,7 @@ Rules:
       // หน้า: home | money | bills | friends | accounts | report | new-bill | adjustments | analytics | dashboard
       const [activeTab, setActiveTab] = useState('home');
       const [showAddMenu, setShowAddMenu] = useState(false);
+      const [quickBill, setQuickBill] = useState(null); // { kind: 'split' | 'front' }
       const [finAddSignal, setFinAddSignal] = useState(null);
       const openFinAdd = (type, categoryId) => setFinAddSignal(prev => ({ type, categoryId, n: ((prev && prev.n) || 0) + 1 }));
       
@@ -4052,9 +4201,46 @@ Rules:
         (bill.billType === 'loan' ? `- ${L('ผู้ยืม', 'Borrower')}: ${bill.loanBorrower}` : (bill.items || []).map(i => `- ${i.name} (x${i.qty}): ${i.price} RM`).join('\n'));
 
       // จากปุ่ม +: หารกับเพื่อน / ออกเงินแทนเพื่อน (= บิลแบบยืมเงิน: เพื่อนคนเดียวค้างเราเต็มจำนวน)
-      const startBillOfKind = (kind) => {
+      const startBillOfKind = (kind) => setQuickBill({ kind: kind === 'front' ? 'front' : 'split' });
+      const startFullBill = (kind) => { startNewBill(); if (kind === 'front') setBillType('loan'); };
+      // หน้าเร็ว -> หน้าลงบิลละเอียด พร้อมข้อมูลที่กรอกไว้
+      const openAdvancedFromQuick = (q) => {
         startNewBill();
-        if (kind === 'front') setBillType('loan');
+        if (q.kind === 'front') { setBillType('loan'); setLoanAmount(q.amt ? String(q.amt) : ''); setLoanBorrower(q.borrower || ''); setBillFriends(q.borrower ? [q.borrower] : []); }
+        else {
+          setBillType(q.btype || 'delivery'); setPaidBy(q.payer || 'Me (Dom)'); setBillFriends(q.people || []);
+          if (q.btype === 'ride') setRideFare(q.amt ? String(q.amt) : '');
+          else setBillItems([{ id: '1', name: q.name || '', price: q.amt ? String(q.amt) : '', qty: 1, taxRate: 0, sharedWith: q.people || [] }]);
+        }
+        if (q.name) setNewBillName(q.name);
+        if (q.acct) setPayAccountId(q.acct);
+        setQuickBill(null);
+      };
+      const saveQuickBill = async (q) => {
+        if (!db || !isAdmin || !q.calculated) return;
+        const c = q.calculated;
+        const paidStatus = {};
+        q.people.forEach(n => { paidStatus[n] = n.toLowerCase() === q.payer.toLowerCase(); });
+        const payload = {
+          name: q.name, billType: q.btype, paidBy: q.payer, payAccountId: q.acct || '', collectByMe: {},
+          remainderMode: 'distribute', taxMode: 'inclusive', date: localDateStr(),
+          rideFare: q.btype === 'ride' ? q.amt : 0, tollFee: 0, rideRoute: '',
+          loanAmount: q.btype === 'loan' ? q.amt : 0, loanBorrower: q.btype === 'loan' ? q.borrower : '',
+          subtotal: c.subtotal || q.amt, serviceChargeRate: 0, serviceChargeAmount: 0, deliveryFee: 0, packagingCharge: 0, discountAmount: 0,
+          taxBreakdown: c.taxBreakdown || {}, totalTax: c.totalTax || 0, roundingAdjustment: c.roundingAdjustment || 0, roundingDelta: c.roundingDelta || {},
+          total: c.total || q.amt,
+          items: (q.btype === 'ride' || q.btype === 'loan') ? [] : [{ id: 'q1', name: q.name, price: q.amt, qty: 1, taxRate: 0, sharedWith: q.people }],
+          splits: c.splits, friendItemDetails: c.friendItemDetails || {}, paidStatus,
+          createdAt: Date.now(), updatedAt: Date.now(), source: 'quick'
+        };
+        setIsProcessing(true);
+        try {
+          await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('bills').add(payload);
+          showToast(L('บันทึกบิลแล้ว', 'Bill saved'));
+          setQuickBill(null);
+        } catch (err) {
+          showToast(L('บันทึกไม่สำเร็จ: ', 'Save failed: ') + (err.message || ''), 'error');
+        } finally { setIsProcessing(false); }
       };
       const startNewBill = () => {
         setEditingBillId(null);
@@ -5557,6 +5743,11 @@ Rules:
           </nav>
           )}
 
+          {quickBill && isAdmin && (
+            <QuickBillSheet kind={quickBill.kind} friends={friends} accounts={finAccounts} defaultAccount={finDefaultAcct}
+              calc={calculateBillSplits} onSave={saveQuickBill} onAdvanced={openAdvancedFromQuick} onClose={() => setQuickBill(null)} busy={isProcessing} L={L} />
+          )}
+
           {/* --- ปุ่ม +: จดอะไร --- */}
           {showAddMenu && (
             <div className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4" onClick={() => setShowAddMenu(false)}>
@@ -5583,7 +5774,7 @@ Rules:
                     </span>
                   </button>
                 ))}
-                <button onClick={() => { setShowAddMenu(false); startBillOfKind('split'); }} className="w-full h-12 rounded-xl border border-dashed border-line text-sm font-semibold text-textSecondary flex items-center justify-center gap-2 hover:bg-subtle">
+                <button onClick={() => { setShowAddMenu(false); startFullBill('split'); }} className="w-full h-12 rounded-xl border border-dashed border-line text-sm font-semibold text-textSecondary flex items-center justify-center gap-2 hover:bg-subtle">
                   <FinIcon name="paste" size={18} /> {L('วางผลอ่านใบเสร็จจาก AI', 'Paste receipt from AI')}
                 </button>
               </div>
@@ -5932,6 +6123,11 @@ Rules:
                         >
                           {bal.totalOwed > 0 ? t('settleAllAmt', { amt: bal.totalOwed.toFixed(2) }) : t('settleMyDebt', { amt: Math.abs(bal.totalOwed).toFixed(2) })}
                         </button>
+                      )}
+                      {bal.totalOwed > 0 && finAccounts.length > 0 && (
+                        <p className="col-span-full text-[11px] text-textSecondary text-center -mt-1">
+                          {L(`เงินจะกลับเข้าบัญชีที่ใช้จ่ายบิลนั้น${finDefaultAcct ? ` (ปกติ ${(finAccounts.find(a => a.id === finDefaultAcct) || {}).name || ''})` : ''} ในหน้าเงินของฉัน`, 'The money goes back into the account each bill was paid from, in My money')}
+                        </p>
                       )}
                     </div>
                   )}
