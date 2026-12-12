@@ -954,6 +954,38 @@ Rules:
       }];
     });
 
+    // เงินเข้าออกบัญชีจากบิลเพื่อน (ไม่ใช่รายรับรายจ่าย):
+    // - lend: เราออกเงินแทนเพื่อนไปก่อน (ส่วนของคนอื่นในบิลที่เราจ่าย, เงินให้ยืม, ส่วนที่รับเก็บแทน)
+    // - repay: เพื่อนจ่ายคืน (ตอนติ๊กว่าจ่ายแล้ว) ใช้วันที่จากบันทึกการจ่าย ถ้ามี
+    const billsToCashMoves = (bills, adjustments, isSelfKey, link) => {
+      if (!link || !link.accountId) return [];
+      const since = link.since || 0;
+      const payRecord = (billId, key) => (adjustments || []).filter(a => a.isPaymentRecord && (a.billId === billId || (a.relatedBillIds || []).includes(billId)))
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+        .find(a => (a.friendName || '').toLowerCase() === key.toLowerCase());
+      const out = [];
+      bills.forEach(b => {
+        const isNew = (b.createdAt || 0) >= since;
+        const payerSelf = isSelfKey(b.paidBy || 'Me (Dom)');
+        const owed = Object.keys(b.splits || {}).filter(k => !isSelfKey(k) && (Number(b.splits[k]) || 0) > 0 &&
+          (payerSelf ? k.toLowerCase() !== (b.paidBy || '').toLowerCase() : isCollectedByMe(b, k)));
+        const lent = r2(owed.reduce((s, k) => s + (Number(b.splits[k]) || 0), 0));
+        if (isNew && lent > 0) {
+          out.push({ id: 'lend_' + b.id, virtual: true, type: 'lend', amount: lent, currency: 'RM', rate: 1, amountRM: lent, categoryId: '',
+            accountId: link.accountId, date: b.date || '', note: b.name || '', createdAt: b.createdAt || 0, people: owed });
+        }
+        owed.forEach(k => {
+          if (!b.paidStatus?.[k]) return;
+          const rec = payRecord(b.id, k);
+          if (!isNew && !(rec && (rec.createdAt || 0) >= since)) return; // บิลเก่า: นับเฉพาะเงินที่คืนหลังเริ่มใช้บัญชี
+          const amt = r2(Number(b.splits[k]) || 0);
+          out.push({ id: 'repay_' + b.id + '_' + k, virtual: true, type: 'repay', amount: amt, currency: 'RM', rate: 1, amountRM: amt, categoryId: '',
+            accountId: link.accountId, date: (rec && rec.date) || b.date || '', note: b.name || '', createdAt: (rec && rec.createdAt) || b.createdAt || 0, person: k });
+        });
+      });
+      return out;
+    };
+
     // ยอดคงเหลือของแต่ละบัญชี = ยอดตั้งต้น + รายรับ − รายจ่าย ± โอน ± ปรับยอด
     const computeBalances = (accounts, txns) => {
       const bal = {};
@@ -966,6 +998,8 @@ Rules:
           if (tx.accountId in bal) bal[tx.accountId] -= amt;
           if (tx.toAccountId in bal) bal[tx.toAccountId] += amt;
         } else if (tx.type === 'adjust' && tx.accountId in bal) bal[tx.accountId] += amt;
+        else if (tx.type === 'lend' && tx.accountId in bal) bal[tx.accountId] -= amt;
+        else if (tx.type === 'repay' && tx.accountId in bal) bal[tx.accountId] += amt;
       });
       Object.keys(bal).forEach(k => { bal[k] = r2(bal[k]); });
       return bal;
@@ -1196,7 +1230,7 @@ Rules:
 
 
 
-    function FinanceView({ db, appId, uid, bills, friends = [], receivableTotal, payableTotal = 0, lang, L }) {
+    function FinanceView({ db, appId, uid, bills, adjustments = [], friends = [], receivableTotal, payableTotal = 0, lang, L }) {
       const [tab, setTab] = useState(() => { try { return localStorage.getItem('kmj_fin_tab') || 'overview'; } catch (e) { return 'overview'; } });
       const [accounts, setAccounts] = useState([]);
       const [txns, setTxns] = useState([]);
@@ -1236,7 +1270,10 @@ Rules:
       // บิลเพื่อน -> รายจ่ายของฉัน (นับชื่อตัวเองจาก isSelf ด้วย ไม่ใช่แค่ชื่อมาตรฐาน)
       const isSelfKey = (k) => isSelfName(k) || friends.some(f => f.isSelf && f.name.toLowerCase() === (k || '').toLowerCase());
       const groupLink = finSettings && finSettings.groupAccountId ? { accountId: finSettings.groupAccountId, since: finSettings.groupSince || 0 } : null;
-      const billExpenses = useMemo(() => billsToExpenses(bills || [], isSelfKey, groupLink), [bills, friends, finSettings]);
+      const billExpenses = useMemo(() => [
+        ...billsToExpenses(bills || [], isSelfKey, groupLink),
+        ...billsToCashMoves(bills || [], adjustments, isSelfKey, groupLink)
+      ], [bills, adjustments, friends, finSettings]);
       const setGroupAccount = async (accountId) => {
         if (!userDoc) return;
         const acct = accounts.find(a => a.id === accountId);
@@ -1342,12 +1379,16 @@ Rules:
       );
 
       const TxRow = ({ tx, last }) => {
-        const isIn = tx.type === 'income' || (tx.type === 'adjust' && tx.amountRM > 0);
-        const isOut = tx.type === 'expense' || (tx.type === 'adjust' && tx.amountRM < 0);
-        const title = tx.type === 'transfer'
+        const isIn = tx.type === 'income' || tx.type === 'repay' || (tx.type === 'adjust' && tx.amountRM > 0);
+        const isOut = tx.type === 'expense' || tx.type === 'lend' || (tx.type === 'adjust' && tx.amountRM < 0);
+        const title = tx.type === 'lend' ? L(`ออกแทนเพื่อน · ${tx.note}`, `Fronted · ${tx.note}`)
+          : tx.type === 'repay' ? L(`${tx.person} คืนเงิน`, `${tx.person} paid back`)
+          : tx.type === 'transfer'
           ? `${acctName(tx.accountId)} → ${acctName(tx.toAccountId)}`
           : tx.type === 'adjust' ? L('ปรับยอดบัญชี', 'Balance adjustment') : (tx.note || (lang === 'th' ? finCat(tx.categoryId).th : finCat(tx.categoryId).en));
-        const sub = tx.virtual
+        const sub = tx.type === 'lend' ? `${(tx.people || []).join(', ')} · ${acctName(tx.accountId)}`
+          : tx.type === 'repay' ? `${tx.note} · ${acctName(tx.accountId)}`
+          : tx.virtual
           ? `${catLabel(tx.categoryId)} · ${L('บิลเพื่อน', 'Group bill')}${tx.accountId ? ' · ' + acctName(tx.accountId) : ''}`
           : tx.type === 'transfer' ? (tx.note || L('โอนระหว่างบัญชี', 'Transfer'))
           : `${tx.type === 'adjust' ? acctName(tx.accountId) : catLabel(tx.categoryId)}${tx.type !== 'adjust' ? ' · ' + acctName(tx.accountId) : ''}${tx.currency && tx.currency !== 'RM' ? ` · ${fmtMoney(tx.amount)} ${tx.currency}` : ''}`;
@@ -1358,7 +1399,7 @@ Rules:
             className={`w-full flex items-center gap-3 min-h-[60px] py-2 text-left ${last ? '' : 'border-b border-line'}`}
           >
             <span className="w-[38px] h-[38px] rounded-full bg-subtle flex items-center justify-center text-base shrink-0" aria-hidden="true">
-              {tx.type === 'transfer' ? '⇄' : tx.type === 'adjust' ? '±' : finCat(tx.categoryId).icon}
+              {tx.type === 'transfer' ? '⇄' : tx.type === 'adjust' ? '±' : tx.type === 'lend' ? '↗' : tx.type === 'repay' ? '↙' : finCat(tx.categoryId).icon}
             </span>
             <span className="flex-1 min-w-0">
               <span className="block text-[15px] font-semibold text-textPrimary truncate">{title}</span>
@@ -1460,7 +1501,7 @@ Rules:
 
       // ---------- หน้า: รายการ ----------
       const ListTab = () => {
-        const list = allTx.filter(tx => (tx.date || '').startsWith(month) && (listFilter === 'all' || tx.type === listFilter || (listFilter === 'transfer' && tx.type === 'adjust')));
+        const list = allTx.filter(tx => (tx.date || '').startsWith(month) && (listFilter === 'all' || tx.type === listFilter || (listFilter === 'transfer' && ['adjust', 'lend', 'repay'].includes(tx.type))));
         return (
           <div className="space-y-3">
             <div className="flex items-center justify-between h-11 px-1">
@@ -1495,7 +1536,8 @@ Rules:
       // ---------- หน้า: บัญชี ----------
       const GroupLinkPicker = ({ compact }) => (
         <div className={compact ? 'border-t border-line pt-2.5 space-y-1.5' : 'space-y-1.5'}>
-          <p className="text-xs font-bold text-textPrimary">{L('บิลเพื่อน: ส่วนของฉันตัดเงินจากบัญชีไหน?', 'Group bills: take my share from which account?')}</p>
+          <p className="text-xs font-bold text-textPrimary">{L('บิลเพื่อนใช้เงินจากบัญชีไหน?', 'Which account pays for group bills?')}</p>
+          <p className="text-[11px] text-textSecondary">{L('ส่วนของฉัน + เงินที่ออกแทนเพื่อนจะถูกหักจากบัญชีนี้ และบวกคืนเมื่อกดว่าเพื่อนจ่ายแล้ว', 'My share and money I front get deducted here, and added back when a friend is marked paid')}</p>
           <div className="flex flex-wrap gap-1.5">
             {activeAccounts.map(a => (
               <button key={a.id} type="button" onClick={() => setGroupAccount(a.id)} className={`h-9 px-3 rounded-full text-[13px] transition ${finSettings && finSettings.groupAccountId === a.id ? 'chip-on font-semibold' : 'bg-subtle text-textPrimary border border-line'}`}>{a.name}</button>
@@ -4065,7 +4107,7 @@ Rules:
 
             {/* การเงินของฉัน */}
             {appMode === 'finance' && isAdmin && currentUser && (
-              <FinanceView db={db} appId={appId} uid={currentUser.uid} bills={bills} friends={friends} receivableTotal={totalOwedAmount} payableTotal={Object.keys(friendBalances).reduce((acc, name) => { const fObj = friends.find(f => f.name.toLowerCase() === name.toLowerCase()); return (fObj?.isSelf || isSelfName(name)) ? acc : acc + Math.max(0, -friendBalances[name].totalOwed); }, 0)} lang={lang} L={L} />
+              <FinanceView db={db} appId={appId} uid={currentUser.uid} bills={bills} adjustments={adjustments} friends={friends} receivableTotal={totalOwedAmount} payableTotal={Object.keys(friendBalances).reduce((acc, name) => { const fObj = friends.find(f => f.name.toLowerCase() === name.toLowerCase()); return (fObj?.isSelf || isSelfName(name)) ? acc : acc + Math.max(0, -friendBalances[name].totalOwed); }, 0)} lang={lang} L={L} />
             )}
 
             {/* Tabs — จอใหญ่แสดงแถบด้านบน มือถือใช้ Bottom Nav แทน */}
