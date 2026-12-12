@@ -941,6 +941,9 @@ Rules:
     const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
     // ส่วนของเราในบิลเพื่อน -> รายจ่ายเสมือน (ยืมเงินไม่นับ เพราะไม่ใช่รายจ่าย)
+    // บัญชีที่บิลนี้ใช้: เลือกไว้ในบิลเอง (payAccountId) > บัญชีหลักของบิลเพื่อน (เฉพาะบิลที่ลงหลังเริ่มใช้)
+    const billAccount = (b, link) => b.payAccountId ? b.payAccountId
+      : (link && link.accountId && (b.createdAt || 0) >= (link.since || 0)) ? link.accountId : '';
     // link = { accountId, since } : บิลที่บันทึกหลัง since จะตัดเงินจากบัญชีนั้น
     const billsToExpenses = (bills, isSelfKey = isSelfName, link = null) => bills.flatMap(b => {
       if (b.billType === 'loan') return [];
@@ -950,7 +953,7 @@ Rules:
       return [{
         id: 'bill_' + b.id, virtual: true, type: 'expense', amount: share, currency: 'RM', rate: 1, amountRM: r2(share),
         categoryId: b.billType === 'ride' ? 'transport' : 'food', date: b.date || '', note: b.name || '', createdAt: b.createdAt || 0,
-        accountId: (link && link.accountId && (b.createdAt || 0) >= (link.since || 0)) ? link.accountId : ''
+        accountId: billAccount(b, link)
       }];
     });
 
@@ -958,21 +961,22 @@ Rules:
     // - lend: เราออกเงินแทนเพื่อนไปก่อน (ส่วนของคนอื่นในบิลที่เราจ่าย, เงินให้ยืม, ส่วนที่รับเก็บแทน)
     // - repay: เพื่อนจ่ายคืน (ตอนติ๊กว่าจ่ายแล้ว) ใช้วันที่จากบันทึกการจ่าย ถ้ามี
     const billsToCashMoves = (bills, adjustments, isSelfKey, link) => {
-      if (!link || !link.accountId) return [];
-      const since = link.since || 0;
+      const since = link && link.accountId ? (link.since || 0) : Infinity;
       const payRecord = (billId, key) => (adjustments || []).filter(a => a.isPaymentRecord && (a.billId === billId || (a.relatedBillIds || []).includes(billId)))
         .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
         .find(a => (a.friendName || '').toLowerCase() === key.toLowerCase());
       const out = [];
       bills.forEach(b => {
-        const isNew = (b.createdAt || 0) >= since;
+        const acct = b.payAccountId || (link && link.accountId) || '';
+        if (!acct) return;
+        const isNew = !!b.payAccountId || (b.createdAt || 0) >= since;
         const payerSelf = isSelfKey(b.paidBy || 'Me (Dom)');
         const owed = Object.keys(b.splits || {}).filter(k => !isSelfKey(k) && (Number(b.splits[k]) || 0) > 0 &&
           (payerSelf ? k.toLowerCase() !== (b.paidBy || '').toLowerCase() : isCollectedByMe(b, k)));
         const lent = r2(owed.reduce((s, k) => s + (Number(b.splits[k]) || 0), 0));
         if (isNew && lent > 0) {
           out.push({ id: 'lend_' + b.id, virtual: true, type: 'lend', amount: lent, currency: 'RM', rate: 1, amountRM: lent, categoryId: '',
-            accountId: link.accountId, date: b.date || '', note: b.name || '', createdAt: b.createdAt || 0, people: owed });
+            accountId: acct, date: b.date || '', note: b.name || '', createdAt: b.createdAt || 0, people: owed });
         }
         owed.forEach(k => {
           if (!b.paidStatus?.[k]) return;
@@ -980,7 +984,7 @@ Rules:
           if (!isNew && !(rec && (rec.createdAt || 0) >= since)) return; // บิลเก่า: นับเฉพาะเงินที่คืนหลังเริ่มใช้บัญชี
           const amt = r2(Number(b.splits[k]) || 0);
           out.push({ id: 'repay_' + b.id + '_' + k, virtual: true, type: 'repay', amount: amt, currency: 'RM', rate: 1, amountRM: amt, categoryId: '',
-            accountId: link.accountId, date: (rec && rec.date) || b.date || '', note: b.name || '', createdAt: (rec && rec.createdAt) || b.createdAt || 0, person: k });
+            accountId: acct, date: (rec && rec.date) || b.date || '', note: b.name || '', createdAt: (rec && rec.createdAt) || b.createdAt || 0, person: k });
         });
       });
       return out;
@@ -1786,6 +1790,7 @@ Rules:
       const [billFriends, setBillFriends] = useState([]);
       const [paidBy, setPaidBy] = useState('Me (Dom)');
       const [collectByMe, setCollectByMe] = useState({}); // ชื่อ -> true : ผมรับเก็บเงินคนนี้แทนคนจ่าย
+      const [payAccountId, setPayAccountId] = useState(null); // null = ใช้บัญชีหลักของบิลเพื่อน
       const [remainderMode, setRemainderMode] = useState('distribute');
       
       // Ride specific
@@ -2029,6 +2034,7 @@ Rules:
         setBillType(bill.billType || 'delivery');
         setPaidBy(bill.paidBy || 'Me (Dom)');
         setCollectByMe({ ...(bill.collectByMe || {}) });
+        setPayAccountId(bill.payAccountId || null);
         setRemainderMode(bill.remainderMode || 'distribute');
         setTaxMode(bill.taxMode || 'inclusive');
         setNewBillDate(bill.date || localDateStr());
@@ -2250,6 +2256,20 @@ Rules:
           statementHashRef.current = {};
         };
       }, [db, isAdmin, appId]);
+
+      // บัญชีใน "การเงินของฉัน" สำหรับเลือกในหน้าบิล (ข้อมูลส่วนตัว users/{uid})
+      const [finAccounts, setFinAccounts] = useState([]);
+      const [finDefaultAcct, setFinDefaultAcct] = useState('');
+      useEffect(() => {
+        if (!db || !isAdmin || !currentUser) return;
+        const u = db.collection('artifacts').doc(appId).collection('users').doc(currentUser.uid);
+        const a = u.collection('accounts').onSnapshot(snap => {
+          const list = []; snap.forEach(d => { const x = d.data(); if (!x.archived) list.push({ id: d.id, ...x }); });
+          list.sort((p, q) => (p.createdAt || 0) - (q.createdAt || 0)); setFinAccounts(list);
+        }, () => setFinAccounts([]));
+        const st = u.collection('settings').doc('finance').onSnapshot(d => setFinDefaultAcct((d.exists && d.data().groupAccountId) || ''), () => {});
+        return () => { a(); st(); };
+      }, [db, isAdmin, appId, currentUser]);
 
       // โหมดเพื่อนพิมพ์ชื่อ: ไม่ใช่แอดมิน ไม่ได้เปิดผ่านลิงก์ และเคยใส่ชื่อไว้
       const viewerMode = !isAdmin && !publicToken && !!viewerName;
@@ -3352,6 +3372,7 @@ Rules:
           billType,
           paidBy,
           // เก็บเฉพาะคนที่ยังอยู่ในบิล และไม่ใช่คนจ่าย/ตัวเรา
+          payAccountId: payAccountId || (!editingBillId ? finDefaultAcct : '') || '', // บิลใหม่: ใช้บัญชีหลักถ้าไม่ได้เลือก
           collectByMe: (billType === 'loan' || isSelfName(paidBy)) ? {} : Object.fromEntries(Object.keys(collectByMe).filter(k => collectByMe[k] && billFriends.some(f => f.toLowerCase() === k.toLowerCase()) && !isSelfName(k) && k.toLowerCase() !== paidBy.toLowerCase()).map(k => [k, true])),
           remainderMode,
           taxMode,
@@ -3949,6 +3970,7 @@ Rules:
         setBillType('delivery');
         setPaidBy('Me (Dom)');
         setCollectByMe({});
+        setPayAccountId(null);
         setRemainderMode('distribute');
         setTaxMode('inclusive');
         setDeliveryFee(0);
@@ -4265,6 +4287,24 @@ Rules:
                       {BILL_TYPE_ICONS.loan}<span className="hidden min-[400px]:inline">{t('typeLoan')}</span>
                     </button>
                   </div>
+
+                  {/* จ่ายจากบัญชีไหน (เชื่อมกับการเงินของฉัน) */}
+                  {isAdmin && finAccounts.length > 0 && (
+                    <div className="bg-surface p-4 rounded-2xl card-shadow space-y-2">
+                      <label className="block text-xs font-bold text-textPrimary">
+                        {isSelfName(paidBy) || billType === 'loan' ? L('ผมจ่ายจากบัญชีไหน', 'Paid from which account') : L('ส่วนของผมจ่ายจากบัญชีไหน', 'My part comes from which account')}
+                      </label>
+                      <div className="flex flex-wrap gap-2">
+                        {finAccounts.map(a => {
+                          const on = (payAccountId || (payAccountId === null ? finDefaultAcct : '')) === a.id;
+                          return (
+                            <button key={a.id} type="button" onClick={() => setPayAccountId(a.id)} className={`h-9 px-3.5 rounded-full text-[13px] transition ${on ? 'chip-on font-semibold' : 'bg-subtle text-textPrimary border border-line'}`}>{on ? '✓ ' : ''}{a.name}</button>
+                          );
+                        })}
+                      </div>
+                      <p className="text-[11px] text-textSecondary">{L('ยอดทั้งบิลที่ผมออกจะถูกหักจากบัญชีนี้ใน "การเงินของฉัน" และบวกคืนเมื่อกดว่าเพื่อนจ่ายแล้ว', 'The full amount I pay is deducted from this account in My money, and added back when friends are marked paid')}</p>
+                    </div>
+                  )}
 
                   {/* PAID BY SELECTOR */}
                   {billType !== 'loan' && (
